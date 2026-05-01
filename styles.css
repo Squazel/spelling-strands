@@ -268,6 +268,13 @@ button:disabled {
   background: rgba(255, 255, 255, 0.75);
 }
 
+.chip-list li.spangram-word {
+  border-color: #c99a10;
+  background: #fff9e6;
+  color: #8a6500;
+  font-weight: 700;
+}
+
 .hint-feed li {
   border-left: 3px solid var(--warn);
 }

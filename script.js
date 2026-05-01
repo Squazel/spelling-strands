@@ -69,6 +69,7 @@ const state = {
     pathChangedByDrag: false,
     targetWords: [],
     targetSet: new Set(),
+    spangram: null,
     foundWords: new Set(),
     score: 0,
     hintPoints: 0,
@@ -110,17 +111,34 @@ async function loadWordData() {
   const wordsText = await fetchTextSafe("data/words.txt");
   let parsedThemes = parseWordsText(wordsText || "");
 
-  if (!parsedThemes.length) {
+  const usingFallback = !parsedThemes.length;
+  if (usingFallback) {
     parsedThemes = FALLBACK_DATA.themes;
   }
 
   state.data.themes = parsedThemes;
   state.data.wordPool = buildWordPool(parsedThemes);
 
-  const dictionaryWords = normalizeWordList(await fetchJsonSafe("data/dictionary.json"));
-  state.data.dictionary = dictionaryWords.length
-    ? new Set(dictionaryWords)
-    : new Set(buildKidsDictionaryFromThemes(parsedThemes));
+  // Load dictionary — keep short words intact; minimum submission length is enforced at game time
+  const rawDict = await fetchJsonSafe("data/dictionary.json");
+  const dictionaryWords = Array.isArray(rawDict)
+    ? [...new Set(rawDict.map(w => normalizeWord(w)).filter(w => w.length > 0))]
+    : buildKidsDictionaryFromThemes(parsedThemes);
+  state.data.dictionary = new Set(dictionaryWords);
+
+  updateThemeSourceInfo(parsedThemes, usingFallback);
+}
+
+function updateThemeSourceInfo(themes, usingFallback) {
+  const el = document.getElementById("theme-source-info");
+  if (!el) return;
+  if (usingFallback) {
+    el.textContent = "⚠ Using fallback data — open via a local server to load words.txt.";
+    el.style.color = "#b06020";
+  } else {
+    el.textContent = `${themes.length} themes loaded from words.txt.`;
+    el.style.color = "";
+  }
 }
 
 async function fetchTextSafe(path) {
@@ -469,6 +487,7 @@ function startNewGame() {
       pathChangedByDrag: false,
       targetWords: [],
       targetSet: new Set(),
+      spangram: null,
       foundWords: new Set(),
       score: 0,
       hintPoints: 0,
@@ -483,6 +502,10 @@ function startNewGame() {
   }
 
   const targets = pickTargetWords(source.words, preset.targetCount, cellCount);
+  // Spangram: longest target word (already at index 0 from pickTargetWords ordering)
+  const spangram = targets.length
+    ? [...targets].sort((a, b) => b.length - a.length)[0]
+    : null;
   const gridLetters = buildGridLetters(targets, cellCount);
 
   state.game = {
@@ -496,6 +519,7 @@ function startNewGame() {
     pathChangedByDrag: false,
     targetWords: targets,
     targetSet: new Set(targets),
+    spangram,
     foundWords: new Set(),
     score: 0,
     hintPoints: 0,
@@ -539,24 +563,28 @@ function chooseSourceWords(wordMode) {
 }
 
 function pickTargetWords(wordSource, desiredCount, cellCount) {
-  const shuffled = shuffle([...wordSource]);
+  if (!wordSource.length) return [];
+
   const maxLetters = Math.floor(cellCount * 0.84);
+
+  // Sort by length desc; put the longest word first so it's prioritised as the spangram
+  const byLength = [...wordSource].sort((a, b) => b.length - a.length);
+  const candidates = [byLength[0], ...shuffle(byLength.slice(1))];
+
   const selected = [];
   let usedLetters = 0;
 
-  for (const word of shuffled) {
-    if (selected.length >= desiredCount) {
-      break;
-    }
-
+  for (const word of candidates) {
+    if (selected.length >= desiredCount) break;
     if (usedLetters + word.length <= maxLetters) {
       selected.push(word);
       usedLetters += word.length;
     }
   }
 
-  if (!selected.length && shuffled.length) {
-    selected.push(shuffled.sort((a, b) => a.length - b.length)[0]);
+  // Fallback: include at least the shortest word
+  if (!selected.length) {
+    selected.push(byLength[byLength.length - 1]);
   }
 
   return selected;
@@ -661,7 +689,12 @@ function renderFoundWords() {
 
   found.forEach((word) => {
     const item = document.createElement("li");
-    item.textContent = word;
+    if (word === state.game.spangram) {
+      item.classList.add("spangram-word");
+      item.textContent = `✨ ${word}`;
+    } else {
+      item.textContent = word;
+    }
     ui.foundWords.appendChild(item);
   });
 }
@@ -734,15 +767,22 @@ function onPointerUpOrCancel(event) {
     return;
   }
 
-  const shouldAutoSubmit = state.game.pathChangedByDrag && state.game.currentPath.length >= 3;
+  const dragged = state.game.pathChangedByDrag;
+  const pathLength = state.game.currentPath.length;
 
   state.game.drawing = false;
   state.game.activePointerId = null;
   state.game.pathChangedByDrag = false;
 
-  if (shouldAutoSubmit) {
-    submitCurrentWord();
+  if (!dragged || !pathLength) return;
+
+  if (pathLength < 3) {
+    setStatus("Words must be at least 3 letters long.", "warn");
+    clearCurrentPath();
+    return;
   }
+
+  submitCurrentWord();
 }
 
 function getCellFromCoordinates(clientX, clientY) {
@@ -850,9 +890,19 @@ function handleFoundTargetWord(word) {
   state.game.score += word.length * 10;
   earnHintPoint(word, true);
 
+  const isSpangram = word === state.game.spangram;
   const done = state.game.foundWords.size === state.game.targetWords.length;
-  setStatus(done ? "Puzzle solved. Start a new game for another round." : `Found target word: ${word}`, "good");
 
+  let msg;
+  if (done) {
+    msg = "Puzzle solved! Start a new game for another round.";
+  } else if (isSpangram) {
+    msg = `✨ Spangram: "${word}" — the theme word!`;
+  } else {
+    msg = `Found: ${word}`;
+  }
+
+  setStatus(msg, "good");
   clearCurrentPath();
   renderAll();
 }

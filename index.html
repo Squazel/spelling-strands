@@ -22,6 +22,17 @@
       <aside class="panel options-panel" aria-label="Game options">
         <h2>Game Setup</h2>
         <form id="options-form">
+          <div class="level-range" role="group" aria-label="Level range filter">
+            <label>
+              Min level
+              <input type="number" name="levelMin" min="1" max="20" step="1" value="1">
+            </label>
+            <label>
+              Max level
+              <input type="number" name="levelMax" min="1" max="20" step="1" value="5">
+            </label>
+          </div>
+
           <label>
             Word source
             <select name="wordMode">
@@ -35,18 +46,8 @@
             <select name="selectedTheme">
               <option value="any">Any theme</option>
             </select>
+            <small id="theme-source-info" class="field-help"></small>
           </label>
-
-          <div class="level-range" role="group" aria-label="Level range filter">
-            <label>
-              Min level
-              <input type="number" name="levelMin" min="1" max="20" step="1" value="1">
-            </label>
-            <label>
-              Max level
-              <input type="number" name="levelMax" min="1" max="20" step="1" value="5">
-            </label>
-          </div>
 
           <label>
             Grid size
