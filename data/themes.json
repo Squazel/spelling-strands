@@ -1,0 +1,14 @@
+[
+  {
+    "theme": "Garden",
+    "words": ["root", "stem", "leaf", "bloom", "petal", "soil", "seed", "vine", "moss"]
+  },
+  {
+    "theme": "Ocean",
+    "words": ["reef", "tide", "whale", "coral", "kelp", "anchor", "foam", "current", "shell"]
+  },
+  {
+    "theme": "School Day",
+    "words": ["pencil", "eraser", "binder", "recess", "locker", "chalk", "quiz", "library", "student"]
+  }
+]

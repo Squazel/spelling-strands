@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Spelling Strands</title>
+  <meta name="description" content="A configurable Strands-style word game using custom spelling lists.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="hero">
+      <p class="kicker">School Spelling Bee Edition</p>
+      <h1>Spelling Strands</h1>
+      <p class="subtitle">Trace connected letters, discover target words, and spend hints strategically.</p>
+    </header>
+
+    <main class="layout" aria-live="polite">
+      <aside class="panel options-panel" aria-label="Game options">
+        <h2>Game Setup</h2>
+        <form id="options-form">
+          <label>
+            Word source
+            <select name="wordMode">
+              <option value="theme">Theme</option>
+              <option value="random">Random</option>
+            </select>
+          </label>
+
+          <label>
+            Theme (when using Theme mode)
+            <select name="selectedTheme">
+              <option value="any">Any theme</option>
+            </select>
+          </label>
+
+          <div class="level-range" role="group" aria-label="Level range filter">
+            <label>
+              Min level
+              <input type="number" name="levelMin" min="1" max="20" step="1" value="1">
+            </label>
+            <label>
+              Max level
+              <input type="number" name="levelMax" min="1" max="20" step="1" value="5">
+            </label>
+          </div>
+
+          <label>
+            Grid size
+            <select name="gridSize">
+              <option value="small">Small</option>
+              <option value="medium" selected>Medium</option>
+              <option value="large">Large</option>
+            </select>
+          </label>
+
+          <label>
+            Color mode
+            <select name="colorMode">
+              <option value="single">Single color</option>
+              <option value="rainbow">Rainbow</option>
+            </select>
+          </label>
+
+          <label class="checkbox-row">
+            <input type="checkbox" name="allowAnyWordHints">
+            <span>Allow any valid word to earn hints</span>
+          </label>
+
+          <label>
+            Hint difficulty
+            <select name="hintDifficulty">
+              <option value="easy">Easy</option>
+              <option value="normal" selected>Normal</option>
+              <option value="hard">Hard</option>
+            </select>
+          </label>
+
+          <label>
+            Max hints per game
+            <input type="number" name="maxHintsPerGame" min="0" max="20" step="1" value="5">
+          </label>
+
+          <label>
+            Hint progression order
+            <input type="text" name="hintProgression" value="letters,first-letter,order" aria-describedby="hint-order-help">
+          </label>
+          <p id="hint-order-help" class="field-help">Comma-separated stages. Supported: letters, first-letter, order.</p>
+
+          <div class="button-row">
+            <button type="submit" class="primary">New Game</button>
+            <button type="button" id="reset-options">Reset Options</button>
+          </div>
+        </form>
+      </aside>
+
+      <section class="panel board-panel" aria-label="Game board">
+        <div class="board-header">
+          <h2 id="round-title">Round</h2>
+          <p id="status-message">Build a path and submit a word.</p>
+        </div>
+
+        <div class="stats" id="stats"></div>
+
+        <div id="grid" class="grid" role="grid" aria-label="Letter grid"></div>
+
+        <div class="current-word-wrap">
+          <p class="current-word-label">Current path</p>
+          <p id="current-word" class="current-word">-</p>
+        </div>
+
+        <div class="button-row">
+          <button type="button" id="submit-word" class="primary">Submit Word</button>
+          <button type="button" id="clear-path">Clear Path</button>
+          <button type="button" id="use-hint">Use Hint</button>
+        </div>
+      </section>
+
+      <aside class="panel side-panel" aria-label="Progress and hints">
+        <section>
+          <h2>Found Words</h2>
+          <ul id="found-words" class="chip-list"></ul>
+        </section>
+
+        <section>
+          <h2>Hint Feed</h2>
+          <ul id="hint-feed" class="hint-feed"></ul>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <script src="script.js" defer></script>
+</body>
+</html>

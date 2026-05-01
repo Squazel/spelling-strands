@@ -1,0 +1,990 @@
+const STORAGE_KEY = "spelling-strands-config";
+const KIDS_DICTIONARY_MAX_LEVEL = 2;
+
+const GRID_PRESETS = {
+  small: { side: 6, targetCount: 6 },
+  medium: { side: 7, targetCount: 8 },
+  large: { side: 8, targetCount: 10 }
+};
+
+const HINT_COST = {
+  easy: 1,
+  normal: 2,
+  hard: 3
+};
+
+const SUPPORTED_HINT_STAGES = ["letters", "first-letter", "order"];
+
+const DEFAULT_CONFIG = {
+  wordMode: "theme",
+  selectedTheme: "any",
+  levelMin: 1,
+  levelMax: 5,
+  gridSize: "medium",
+  colorMode: "single",
+  allowAnyWordHints: false,
+  hintDifficulty: "normal",
+  maxHintsPerGame: 5,
+  hintProgression: ["letters", "first-letter", "order"]
+};
+
+const FALLBACK_DATA = {
+  themes: [
+    {
+      id: "lv1-garden",
+      level: 1,
+      theme: "Garden",
+      words: ["ROOT", "STEM", "LEAF", "BLOOM", "PETAL", "SOIL", "SEED", "VINE", "MOSS"]
+    },
+    {
+      id: "lv1-ocean",
+      level: 1,
+      theme: "Ocean",
+      words: ["REEF", "TIDE", "WHALE", "CORAL", "KELP", "ANCHOR", "FOAM", "CURRENT", "SHELL"]
+    },
+    {
+      id: "lv1-school-day",
+      level: 1,
+      theme: "School Day",
+      words: ["PENCIL", "ERASER", "BINDER", "RECESS", "LOCKER", "CHALK", "QUIZ", "LIBRARY", "STUDENT"]
+    }
+  ]
+};
+
+const state = {
+  config: { ...DEFAULT_CONFIG },
+  data: {
+    themes: FALLBACK_DATA.themes,
+    wordPool: buildWordPool(FALLBACK_DATA.themes),
+    dictionary: new Set(buildKidsDictionaryFromThemes(FALLBACK_DATA.themes))
+  },
+  game: {
+    themeName: "",
+    side: 7,
+    gridLetters: [],
+    currentPath: [],
+    pathSet: new Set(),
+    drawing: false,
+    activePointerId: null,
+    pathChangedByDrag: false,
+    targetWords: [],
+    targetSet: new Set(),
+    foundWords: new Set(),
+    score: 0,
+    hintPoints: 0,
+    hintsUsed: 0,
+    hintHistory: [],
+    solvedAnyWordForHints: new Set(),
+    revealedStagesByWord: {}
+  }
+};
+
+const ui = {
+  optionsForm: document.querySelector("#options-form"),
+  resetOptionsButton: document.querySelector("#reset-options"),
+  grid: document.querySelector("#grid"),
+  currentWord: document.querySelector("#current-word"),
+  submitWord: document.querySelector("#submit-word"),
+  clearPath: document.querySelector("#clear-path"),
+  useHint: document.querySelector("#use-hint"),
+  foundWords: document.querySelector("#found-words"),
+  hintFeed: document.querySelector("#hint-feed"),
+  statusMessage: document.querySelector("#status-message"),
+  stats: document.querySelector("#stats"),
+  roundTitle: document.querySelector("#round-title")
+};
+
+init();
+
+async function init() {
+  await loadWordData();
+  state.config = loadConfig();
+  applyConfigToForm(state.config);
+  populateThemeOptions();
+  applyModeVisibility();
+  wireEvents();
+  startNewGame();
+}
+
+async function loadWordData() {
+  const wordsText = await fetchTextSafe("words.txt");
+  let parsedThemes = parseWordsText(wordsText || "");
+
+  if (!parsedThemes.length) {
+    const themesJson = await fetchJsonSafe("data/themes.json");
+    parsedThemes = normalizeThemes(themesJson);
+  }
+
+  if (!parsedThemes.length) {
+    parsedThemes = FALLBACK_DATA.themes;
+  }
+
+  state.data.themes = parsedThemes;
+  state.data.wordPool = buildWordPool(parsedThemes);
+
+  const localKidsDictionary = normalizeWordList(await fetchJsonSafe("data/kids-dictionary.json"));
+  const fallbackKidsDictionary = buildKidsDictionaryFromThemes(parsedThemes);
+  const dictionaryWords = localKidsDictionary.length ? localKidsDictionary : fallbackKidsDictionary;
+  state.data.dictionary = new Set(dictionaryWords);
+}
+
+async function fetchTextSafe(path) {
+  try {
+    const response = await fetch(path);
+    if (!response.ok) {
+      return "";
+    }
+    return response.text();
+  } catch {
+    return "";
+  }
+}
+
+async function fetchJsonSafe(path) {
+  try {
+    const response = await fetch(path);
+    if (!response.ok) {
+      return null;
+    }
+    return response.json();
+  } catch {
+    return null;
+  }
+}
+
+function parseWordsText(rawText) {
+  if (!rawText.trim()) {
+    return [];
+  }
+
+  const headingPattern = /^\[\s*Lv\s*(\d+)\s+(.+?)\s*\]$/i;
+  const lines = rawText.split(/\r?\n/);
+  const themes = [];
+  let current = null;
+
+  lines.forEach((line) => {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      return;
+    }
+
+    const headingMatch = trimmed.match(headingPattern);
+    if (headingMatch) {
+      const level = Number.parseInt(headingMatch[1], 10);
+      const themeName = headingMatch[2].trim();
+      current = {
+        id: buildThemeId(level, themeName, themes.length),
+        level: Number.isFinite(level) ? level : 1,
+        theme: themeName || "Untitled Theme",
+        words: []
+      };
+      themes.push(current);
+      return;
+    }
+
+    if (!current) {
+      return;
+    }
+
+    const normalized = normalizeWord(trimmed);
+    if (normalized.length >= 3) {
+      current.words.push(normalized);
+    }
+  });
+
+  return themes
+    .map((theme) => {
+      const uniqueWords = [...new Set(theme.words)];
+      return {
+        ...theme,
+        words: uniqueWords
+      };
+    })
+    .filter((theme) => theme.words.length > 0);
+}
+
+function normalizeThemes(input) {
+  if (!Array.isArray(input)) {
+    return [];
+  }
+
+  return input
+    .map((entry, index) => {
+      const words = normalizeWordList(entry.words);
+      const levelRaw = Number.parseInt(entry.level, 10);
+      const level = Number.isFinite(levelRaw) ? levelRaw : 1;
+      const theme = String(entry.theme || "Untitled Theme").trim() || "Untitled Theme";
+      return {
+        id: buildThemeId(level, theme, index),
+        level,
+        theme,
+        words
+      };
+    })
+    .filter((entry) => entry.words.length > 0);
+}
+
+function buildThemeId(level, theme, index) {
+  const slug = String(theme || "theme")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return `lv${level}-${slug || "theme"}-${index}`;
+}
+
+function normalizeWordList(words) {
+  if (!Array.isArray(words)) {
+    return [];
+  }
+
+  const unique = new Set();
+  words.forEach((word) => {
+    const normalized = normalizeWord(word);
+    if (normalized.length >= 3) {
+      unique.add(normalized);
+    }
+  });
+
+  return [...unique];
+}
+
+function buildWordPool(themes) {
+  const pool = new Set();
+  themes.forEach((theme) => {
+    theme.words.forEach((word) => {
+      pool.add(word);
+    });
+  });
+  return [...pool];
+}
+
+function buildKidsDictionaryFromThemes(themes) {
+  const dictionary = new Set();
+
+  themes.forEach((theme) => {
+    if (theme.level <= KIDS_DICTIONARY_MAX_LEVEL) {
+      theme.words.forEach((word) => {
+        dictionary.add(word);
+      });
+    }
+  });
+
+  // A small set of common school-age words to smooth gameplay for "any word" mode.
+  [
+    "AND", "THE", "THAT", "WITH", "FROM", "THEIR", "THERE", "AFTER", "BEFORE",
+    "SCHOOL", "CLASS", "READ", "WRITE", "SPELL", "WORD", "WORDS", "BOOK", "LIBRARY"
+  ].forEach((word) => {
+    const normalized = normalizeWord(word);
+    if (normalized.length >= 3) {
+      dictionary.add(normalized);
+    }
+  });
+
+  return [...dictionary];
+}
+
+function normalizeWord(word) {
+  return String(word || "")
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z]/g, "");
+}
+
+function loadConfig() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+    return validateConfig(saved);
+  } catch {
+    return { ...DEFAULT_CONFIG };
+  }
+}
+
+function validateConfig(raw) {
+  const config = { ...DEFAULT_CONFIG, ...(raw || {}) };
+
+  if (!Object.hasOwn(GRID_PRESETS, config.gridSize)) {
+    config.gridSize = DEFAULT_CONFIG.gridSize;
+  }
+
+  if (!["theme", "random"].includes(config.wordMode)) {
+    config.wordMode = DEFAULT_CONFIG.wordMode;
+  }
+
+  if (!["single", "rainbow"].includes(config.colorMode)) {
+    config.colorMode = DEFAULT_CONFIG.colorMode;
+  }
+
+  if (!["easy", "normal", "hard"].includes(config.hintDifficulty)) {
+    config.hintDifficulty = DEFAULT_CONFIG.hintDifficulty;
+  }
+
+  config.allowAnyWordHints = Boolean(config.allowAnyWordHints);
+
+  const parsedHints = Number.parseInt(config.maxHintsPerGame, 10);
+  config.maxHintsPerGame = Number.isFinite(parsedHints)
+    ? Math.max(0, Math.min(20, parsedHints))
+    : DEFAULT_CONFIG.maxHintsPerGame;
+
+  const parsedLevelMin = Number.parseInt(config.levelMin, 10);
+  const parsedLevelMax = Number.parseInt(config.levelMax, 10);
+  config.levelMin = Number.isFinite(parsedLevelMin) ? Math.max(1, Math.min(20, parsedLevelMin)) : DEFAULT_CONFIG.levelMin;
+  config.levelMax = Number.isFinite(parsedLevelMax) ? Math.max(1, Math.min(20, parsedLevelMax)) : DEFAULT_CONFIG.levelMax;
+
+  if (config.levelMin > config.levelMax) {
+    [config.levelMin, config.levelMax] = [config.levelMax, config.levelMin];
+  }
+
+  config.selectedTheme = String(config.selectedTheme || "any").trim() || "any";
+
+  const progression = Array.isArray(config.hintProgression)
+    ? config.hintProgression
+    : String(config.hintProgression || "")
+        .split(",")
+        .map((part) => part.trim().toLowerCase())
+        .filter(Boolean);
+
+  const filteredProgression = progression.filter((stage) => SUPPORTED_HINT_STAGES.includes(stage));
+  config.hintProgression = filteredProgression.length
+    ? filteredProgression
+    : [...DEFAULT_CONFIG.hintProgression];
+
+  return config;
+}
+
+function applyConfigToForm(config) {
+  const form = ui.optionsForm;
+  form.elements.wordMode.value = config.wordMode;
+  form.elements.selectedTheme.value = config.selectedTheme;
+  form.elements.levelMin.value = String(config.levelMin);
+  form.elements.levelMax.value = String(config.levelMax);
+  form.elements.gridSize.value = config.gridSize;
+  form.elements.colorMode.value = config.colorMode;
+  form.elements.allowAnyWordHints.checked = config.allowAnyWordHints;
+  form.elements.hintDifficulty.value = config.hintDifficulty;
+  form.elements.maxHintsPerGame.value = String(config.maxHintsPerGame);
+  form.elements.hintProgression.value = config.hintProgression.join(",");
+}
+
+function readConfigFromForm() {
+  const form = ui.optionsForm;
+  return validateConfig({
+    wordMode: form.elements.wordMode.value,
+    selectedTheme: form.elements.selectedTheme.value,
+    levelMin: Number.parseInt(form.elements.levelMin.value, 10),
+    levelMax: Number.parseInt(form.elements.levelMax.value, 10),
+    gridSize: form.elements.gridSize.value,
+    colorMode: form.elements.colorMode.value,
+    allowAnyWordHints: form.elements.allowAnyWordHints.checked,
+    hintDifficulty: form.elements.hintDifficulty.value,
+    maxHintsPerGame: Number.parseInt(form.elements.maxHintsPerGame.value, 10),
+    hintProgression: form.elements.hintProgression.value
+  });
+}
+
+function saveConfig(config) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
+}
+
+function populateThemeOptions() {
+  const select = ui.optionsForm.elements.selectedTheme;
+  const previous = state.config.selectedTheme;
+  const filtered = getFilteredThemes(state.config.levelMin, state.config.levelMax);
+
+  select.innerHTML = "";
+
+  const anyOption = document.createElement("option");
+  anyOption.value = "any";
+  anyOption.textContent = "Any theme";
+  select.appendChild(anyOption);
+
+  filtered.forEach((theme) => {
+    const option = document.createElement("option");
+    option.value = theme.id;
+    option.textContent = `Lv ${theme.level} - ${theme.theme}`;
+    select.appendChild(option);
+  });
+
+  const exists = filtered.some((theme) => theme.id === previous);
+  select.value = exists ? previous : "any";
+  state.config.selectedTheme = select.value;
+}
+
+function getFilteredThemes(levelMin, levelMax) {
+  return state.data.themes.filter((theme) => theme.level >= levelMin && theme.level <= levelMax);
+}
+
+function applyModeVisibility() {
+  const wordMode = ui.optionsForm.elements.wordMode.value;
+  ui.optionsForm.elements.selectedTheme.disabled = wordMode !== "theme";
+}
+
+function wireEvents() {
+  ui.optionsForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    state.config = readConfigFromForm();
+    populateThemeOptions();
+    saveConfig(state.config);
+    startNewGame();
+  });
+
+  ui.optionsForm.elements.wordMode.addEventListener("change", () => {
+    applyModeVisibility();
+  });
+
+  ui.optionsForm.elements.levelMin.addEventListener("change", () => {
+    state.config = readConfigFromForm();
+    populateThemeOptions();
+    saveConfig(state.config);
+  });
+
+  ui.optionsForm.elements.levelMax.addEventListener("change", () => {
+    state.config = readConfigFromForm();
+    populateThemeOptions();
+    saveConfig(state.config);
+  });
+
+  ui.resetOptionsButton.addEventListener("click", () => {
+    state.config = { ...DEFAULT_CONFIG };
+    applyConfigToForm(state.config);
+    populateThemeOptions();
+    applyModeVisibility();
+    saveConfig(state.config);
+    startNewGame();
+  });
+
+  ui.submitWord.addEventListener("click", submitCurrentWord);
+  ui.clearPath.addEventListener("click", clearCurrentPath);
+  ui.useHint.addEventListener("click", useHint);
+
+  ui.grid.addEventListener("pointerdown", onGridPointerDown);
+  window.addEventListener("pointermove", onPointerMove);
+  window.addEventListener("pointerup", onPointerUpOrCancel);
+  window.addEventListener("pointercancel", onPointerUpOrCancel);
+}
+
+function startNewGame() {
+  const preset = GRID_PRESETS[state.config.gridSize];
+  const cellCount = preset.side * preset.side;
+  const source = chooseSourceWords(state.config.wordMode);
+
+  if (!source.words.length) {
+    state.game = {
+      ...state.game,
+      themeName: "No words",
+      side: preset.side,
+      gridLetters: Array.from({ length: cellCount }, () => randomLetter()),
+      currentPath: [],
+      pathSet: new Set(),
+      drawing: false,
+      activePointerId: null,
+      pathChangedByDrag: false,
+      targetWords: [],
+      targetSet: new Set(),
+      foundWords: new Set(),
+      score: 0,
+      hintPoints: 0,
+      hintsUsed: 0,
+      hintHistory: [],
+      solvedAnyWordForHints: new Set(),
+      revealedStagesByWord: {}
+    };
+    renderAll();
+    setStatus("No words match the selected level/theme filters.", "warn");
+    return;
+  }
+
+  const targets = pickTargetWords(source.words, preset.targetCount, cellCount);
+  const gridLetters = buildGridLetters(targets, cellCount);
+
+  state.game = {
+    themeName: source.themeName,
+    side: preset.side,
+    gridLetters,
+    currentPath: [],
+    pathSet: new Set(),
+    drawing: false,
+    activePointerId: null,
+    pathChangedByDrag: false,
+    targetWords: targets,
+    targetSet: new Set(targets),
+    foundWords: new Set(),
+    score: 0,
+    hintPoints: 0,
+    hintsUsed: 0,
+    hintHistory: [],
+    solvedAnyWordForHints: new Set(),
+    revealedStagesByWord: {}
+  };
+
+  renderAll();
+  setStatus("New puzzle ready.", "good");
+}
+
+function chooseSourceWords(wordMode) {
+  const filteredThemes = getFilteredThemes(state.config.levelMin, state.config.levelMax);
+
+  if (wordMode === "theme") {
+    let selectedPool = filteredThemes;
+
+    if (state.config.selectedTheme !== "any") {
+      selectedPool = filteredThemes.filter((theme) => theme.id === state.config.selectedTheme);
+    }
+
+    if (!selectedPool.length) {
+      selectedPool = filteredThemes.length ? filteredThemes : state.data.themes;
+    }
+
+    const selected = randomItem(selectedPool);
+    return {
+      themeName: `Lv ${selected.level} ${selected.theme}`,
+      words: selected.words
+    };
+  }
+
+  const poolFromFiltered = buildWordPool(filteredThemes);
+  const words = poolFromFiltered.length ? poolFromFiltered : state.data.wordPool;
+  return {
+    themeName: `Random Mix (Lv ${state.config.levelMin}-${state.config.levelMax})`,
+    words
+  };
+}
+
+function pickTargetWords(wordSource, desiredCount, cellCount) {
+  const shuffled = shuffle([...wordSource]);
+  const maxLetters = Math.floor(cellCount * 0.84);
+  const selected = [];
+  let usedLetters = 0;
+
+  for (const word of shuffled) {
+    if (selected.length >= desiredCount) {
+      break;
+    }
+
+    if (usedLetters + word.length <= maxLetters) {
+      selected.push(word);
+      usedLetters += word.length;
+    }
+  }
+
+  if (!selected.length && shuffled.length) {
+    selected.push(shuffled.sort((a, b) => a.length - b.length)[0]);
+  }
+
+  return selected;
+}
+
+function buildGridLetters(targetWords, cellCount) {
+  const targetLetters = targetWords.join("").split("");
+  const fillCount = Math.max(0, cellCount - targetLetters.length);
+  const fillerLetters = Array.from({ length: fillCount }, () => randomLetter());
+  const combined = [...targetLetters, ...fillerLetters];
+  return shuffle(combined).slice(0, cellCount);
+}
+
+function renderAll() {
+  renderRoundTitle();
+  renderStats();
+  renderGrid();
+  renderCurrentWord();
+  renderFoundWords();
+  renderHintFeed();
+}
+
+function renderRoundTitle() {
+  ui.roundTitle.textContent = `Round: ${state.game.themeName}`;
+}
+
+function renderStats() {
+  const found = state.game.foundWords.size;
+  const total = state.game.targetWords.length;
+  const nextHintCost = getHintCost(state.config.hintDifficulty);
+
+  ui.stats.innerHTML = "";
+
+  const stats = [
+    `Found: ${found}/${total}`,
+    `Score: ${state.game.score}`,
+    `Hint points: ${state.game.hintPoints}`,
+    `Hint cost: ${nextHintCost}`,
+    `Hints used: ${state.game.hintsUsed}/${state.config.maxHintsPerGame}`
+  ];
+
+  stats.forEach((value) => {
+    const chip = document.createElement("span");
+    chip.textContent = value;
+    ui.stats.appendChild(chip);
+  });
+}
+
+function renderGrid() {
+  ui.grid.innerHTML = "";
+  ui.grid.style.setProperty("--size", String(state.game.side));
+  ui.grid.dataset.colorMode = state.config.colorMode;
+
+  state.game.gridLetters.forEach((letter, index) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "cell";
+    button.textContent = letter;
+    button.dataset.index = String(index);
+
+    if (state.game.pathSet.has(index)) {
+      button.classList.add("in-path");
+      if (state.config.colorMode === "rainbow") {
+        const order = state.game.currentPath.indexOf(index);
+        button.style.setProperty("--hue", String((order * 33 + 20) % 360));
+      }
+    }
+
+    if (isLetterPartOfFoundTarget(index)) {
+      button.classList.add("found-target");
+    }
+
+    ui.grid.appendChild(button);
+  });
+}
+
+function isLetterPartOfFoundTarget(index) {
+  const letter = state.game.gridLetters[index];
+  if (!letter) {
+    return false;
+  }
+
+  return [...state.game.foundWords].some((word) => word.includes(letter));
+}
+
+function renderCurrentWord() {
+  const word = buildCurrentWord();
+  ui.currentWord.textContent = word || "-";
+}
+
+function renderFoundWords() {
+  ui.foundWords.innerHTML = "";
+
+  const found = [...state.game.foundWords].sort((a, b) => a.localeCompare(b));
+
+  if (!found.length) {
+    const item = document.createElement("li");
+    item.textContent = "No solved words yet.";
+    ui.foundWords.appendChild(item);
+    return;
+  }
+
+  found.forEach((word) => {
+    const item = document.createElement("li");
+    item.textContent = word;
+    ui.foundWords.appendChild(item);
+  });
+}
+
+function renderHintFeed() {
+  ui.hintFeed.innerHTML = "";
+
+  if (!state.game.hintHistory.length) {
+    const item = document.createElement("li");
+    item.textContent = "No hints used yet.";
+    ui.hintFeed.appendChild(item);
+    return;
+  }
+
+  state.game.hintHistory.forEach((hint) => {
+    const item = document.createElement("li");
+    item.textContent = hint;
+    ui.hintFeed.appendChild(item);
+  });
+}
+
+function onGridPointerDown(event) {
+  const cell = event.target.closest(".cell");
+  if (!cell) {
+    return;
+  }
+
+  event.preventDefault();
+
+  const index = Number.parseInt(cell.dataset.index, 10);
+  if (!Number.isInteger(index)) {
+    return;
+  }
+
+  if (ui.grid.setPointerCapture) {
+    try {
+      ui.grid.setPointerCapture(event.pointerId);
+    } catch {
+      // Ignore capture errors; drag still works from global pointer events.
+    }
+  }
+
+  state.game.drawing = true;
+  state.game.activePointerId = event.pointerId;
+  state.game.pathChangedByDrag = false;
+
+  processCellSelection(index, false);
+}
+
+function onPointerMove(event) {
+  if (!state.game.drawing || state.game.activePointerId !== event.pointerId) {
+    return;
+  }
+
+  const cell = getCellFromCoordinates(event.clientX, event.clientY);
+  if (!cell) {
+    return;
+  }
+
+  const index = Number.parseInt(cell.dataset.index, 10);
+  if (!Number.isInteger(index)) {
+    return;
+  }
+
+  processCellSelection(index, true);
+}
+
+function onPointerUpOrCancel(event) {
+  if (!state.game.drawing || state.game.activePointerId !== event.pointerId) {
+    return;
+  }
+
+  const shouldAutoSubmit = state.game.pathChangedByDrag && state.game.currentPath.length >= 3;
+
+  state.game.drawing = false;
+  state.game.activePointerId = null;
+  state.game.pathChangedByDrag = false;
+
+  if (shouldAutoSubmit) {
+    submitCurrentWord();
+  }
+}
+
+function getCellFromCoordinates(clientX, clientY) {
+  const element = document.elementFromPoint(clientX, clientY);
+  if (!element) {
+    return null;
+  }
+  return element.closest(".cell");
+}
+
+function processCellSelection(index, fromDrag) {
+  const path = state.game.currentPath;
+
+  if (!path.length) {
+    addToPath(index);
+    return;
+  }
+
+  const last = path[path.length - 1];
+  if (index === last) {
+    if (!fromDrag) {
+      removeLastPathCell();
+    }
+    return;
+  }
+
+  const previous = path[path.length - 2];
+  if (fromDrag && index === previous) {
+    removeLastPathCell();
+    state.game.pathChangedByDrag = true;
+    return;
+  }
+
+  if (isAdjacent(last, index) && !state.game.pathSet.has(index)) {
+    addToPath(index);
+    if (fromDrag) {
+      state.game.pathChangedByDrag = true;
+    }
+    return;
+  }
+
+  if (!fromDrag) {
+    clearCurrentPath();
+    addToPath(index);
+  }
+}
+
+function addToPath(index) {
+  state.game.currentPath.push(index);
+  state.game.pathSet.add(index);
+  renderGrid();
+  renderCurrentWord();
+}
+
+function removeLastPathCell() {
+  const removed = state.game.currentPath.pop();
+  if (Number.isInteger(removed)) {
+    state.game.pathSet.delete(removed);
+  }
+  renderGrid();
+  renderCurrentWord();
+}
+
+function clearCurrentPath() {
+  state.game.currentPath = [];
+  state.game.pathSet = new Set();
+  renderGrid();
+  renderCurrentWord();
+}
+
+function buildCurrentWord() {
+  return state.game.currentPath.map((index) => state.game.gridLetters[index]).join("");
+}
+
+function submitCurrentWord() {
+  const word = buildCurrentWord();
+
+  if (word.length < 3) {
+    setStatus("Word must be at least 3 letters.", "warn");
+    return;
+  }
+
+  if (state.game.foundWords.has(word)) {
+    setStatus("Word already found.", "warn");
+    clearCurrentPath();
+    return;
+  }
+
+  if (state.game.targetSet.has(word)) {
+    handleFoundTargetWord(word);
+    return;
+  }
+
+  if (state.config.allowAnyWordHints && state.data.dictionary.has(word)) {
+    handleFoundValidNonTargetWord(word);
+    return;
+  }
+
+  setStatus("Not a valid puzzle word.", "warn");
+  clearCurrentPath();
+}
+
+function handleFoundTargetWord(word) {
+  state.game.foundWords.add(word);
+  state.game.score += word.length * 10;
+  earnHintPoint(word, true);
+
+  const done = state.game.foundWords.size === state.game.targetWords.length;
+  setStatus(done ? "Puzzle solved. Start a new game for another round." : `Found target word: ${word}`, "good");
+
+  clearCurrentPath();
+  renderAll();
+}
+
+function handleFoundValidNonTargetWord(word) {
+  state.game.score += Math.max(5, word.length * 2);
+  earnHintPoint(word, false);
+  setStatus(`Valid dictionary word: ${word}. Hint progress increased.`, "good");
+
+  clearCurrentPath();
+  renderAll();
+}
+
+function earnHintPoint(word, isTargetWord) {
+  if (isTargetWord) {
+    state.game.hintPoints += 1;
+    return;
+  }
+
+  if (!state.config.allowAnyWordHints) {
+    return;
+  }
+
+  if (state.game.solvedAnyWordForHints.has(word)) {
+    return;
+  }
+
+  state.game.solvedAnyWordForHints.add(word);
+  state.game.hintPoints += 1;
+}
+
+function useHint() {
+  if (state.game.hintsUsed >= state.config.maxHintsPerGame) {
+    setStatus("No hints remaining in this game.", "warn");
+    return;
+  }
+
+  const cost = getHintCost(state.config.hintDifficulty);
+  if (state.game.hintPoints < cost) {
+    setStatus(`Need ${cost} hint points to use a hint.`, "warn");
+    return;
+  }
+
+  const unsolved = state.game.targetWords.filter((word) => !state.game.foundWords.has(word));
+  if (!unsolved.length) {
+    setStatus("All target words are solved.", "good");
+    return;
+  }
+
+  const word = unsolved[0];
+  const previousStage = state.game.revealedStagesByWord[word] ?? -1;
+  const stageIndex = Math.min(previousStage + 1, state.config.hintProgression.length - 1);
+  const stage = state.config.hintProgression[stageIndex];
+
+  state.game.revealedStagesByWord[word] = stageIndex;
+  state.game.hintPoints -= cost;
+  state.game.hintsUsed += 1;
+
+  const hintText = buildHintText(word, stage);
+  state.game.hintHistory.unshift(hintText);
+  state.game.hintHistory = state.game.hintHistory.slice(0, 14);
+
+  setStatus(`Hint used: ${hintText}`, "good");
+  renderAll();
+}
+
+function getHintCost(difficulty) {
+  return HINT_COST[difficulty] || HINT_COST.normal;
+}
+
+function buildHintText(word, stage) {
+  if (stage === "letters") {
+    return `Letters in a target word: ${shuffle(word.split("")).join(" ")}`;
+  }
+
+  if (stage === "first-letter") {
+    return `Target starts with ${word[0]} and has ${word.length} letters.`;
+  }
+
+  return `Target letter order: ${word.split("").map((letter, i) => `${i + 1}:${letter}`).join(" ")}`;
+}
+
+function setStatus(text, tone) {
+  ui.statusMessage.textContent = text;
+  ui.statusMessage.classList.remove("status-good", "status-warn");
+  if (tone === "good") {
+    ui.statusMessage.classList.add("status-good");
+  }
+  if (tone === "warn") {
+    ui.statusMessage.classList.add("status-warn");
+  }
+}
+
+function isAdjacent(a, b) {
+  const side = state.game.side;
+  const rowA = Math.floor(a / side);
+  const colA = a % side;
+  const rowB = Math.floor(b / side);
+  const colB = b % side;
+
+  const rowDiff = Math.abs(rowA - rowB);
+  const colDiff = Math.abs(colA - colB);
+
+  return rowDiff <= 1 && colDiff <= 1;
+}
+
+function shuffle(items) {
+  const list = [...items];
+  for (let i = list.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
+}
+
+function randomItem(items) {
+  return items[Math.floor(Math.random() * items.length)];
+}
+
+function randomLetter() {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  return alphabet[Math.floor(Math.random() * alphabet.length)];
+}
