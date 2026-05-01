@@ -13,7 +13,7 @@ const HINT_COST = {
   hard: 3
 };
 
-const SUPPORTED_HINT_STAGES = ["letters", "first-letter", "order"];
+const HINT_STAGES = ["letters", "first-letter", "order"];
 
 const DEFAULT_CONFIG = {
   wordMode: "theme",
@@ -25,7 +25,7 @@ const DEFAULT_CONFIG = {
   allowAnyWordHints: false,
   hintDifficulty: "normal",
   maxHintsPerGame: 5,
-  hintProgression: ["letters", "first-letter", "order"]
+  hintProgressionEnabled: true
 };
 
 const FALLBACK_DATA = {
@@ -107,13 +107,8 @@ async function init() {
 }
 
 async function loadWordData() {
-  const wordsText = await fetchTextSafe("words.txt");
+  const wordsText = await fetchTextSafe("data/words.txt");
   let parsedThemes = parseWordsText(wordsText || "");
-
-  if (!parsedThemes.length) {
-    const themesJson = await fetchJsonSafe("data/themes.json");
-    parsedThemes = normalizeThemes(themesJson);
-  }
 
   if (!parsedThemes.length) {
     parsedThemes = FALLBACK_DATA.themes;
@@ -122,10 +117,10 @@ async function loadWordData() {
   state.data.themes = parsedThemes;
   state.data.wordPool = buildWordPool(parsedThemes);
 
-  const localKidsDictionary = normalizeWordList(await fetchJsonSafe("data/kids-dictionary.json"));
-  const fallbackKidsDictionary = buildKidsDictionaryFromThemes(parsedThemes);
-  const dictionaryWords = localKidsDictionary.length ? localKidsDictionary : fallbackKidsDictionary;
-  state.data.dictionary = new Set(dictionaryWords);
+  const dictionaryWords = normalizeWordList(await fetchJsonSafe("data/dictionary.json"));
+  state.data.dictionary = dictionaryWords.length
+    ? new Set(dictionaryWords)
+    : new Set(buildKidsDictionaryFromThemes(parsedThemes));
 }
 
 async function fetchTextSafe(path) {
@@ -337,17 +332,7 @@ function validateConfig(raw) {
 
   config.selectedTheme = String(config.selectedTheme || "any").trim() || "any";
 
-  const progression = Array.isArray(config.hintProgression)
-    ? config.hintProgression
-    : String(config.hintProgression || "")
-        .split(",")
-        .map((part) => part.trim().toLowerCase())
-        .filter(Boolean);
-
-  const filteredProgression = progression.filter((stage) => SUPPORTED_HINT_STAGES.includes(stage));
-  config.hintProgression = filteredProgression.length
-    ? filteredProgression
-    : [...DEFAULT_CONFIG.hintProgression];
+  config.hintProgressionEnabled = config.hintProgressionEnabled !== false;
 
   return config;
 }
@@ -363,7 +348,7 @@ function applyConfigToForm(config) {
   form.elements.allowAnyWordHints.checked = config.allowAnyWordHints;
   form.elements.hintDifficulty.value = config.hintDifficulty;
   form.elements.maxHintsPerGame.value = String(config.maxHintsPerGame);
-  form.elements.hintProgression.value = config.hintProgression.join(",");
+  form.elements.hintProgressionEnabled.checked = config.hintProgressionEnabled !== false;
 }
 
 function readConfigFromForm() {
@@ -378,7 +363,7 @@ function readConfigFromForm() {
     allowAnyWordHints: form.elements.allowAnyWordHints.checked,
     hintDifficulty: form.elements.hintDifficulty.value,
     maxHintsPerGame: Number.parseInt(form.elements.maxHintsPerGame.value, 10),
-    hintProgression: form.elements.hintProgression.value
+    hintProgressionEnabled: form.elements.hintProgressionEnabled.checked
   });
 }
 
@@ -401,7 +386,7 @@ function populateThemeOptions() {
   filtered.forEach((theme) => {
     const option = document.createElement("option");
     option.value = theme.id;
-    option.textContent = `Lv ${theme.level} - ${theme.theme}`;
+    option.textContent = `${theme.theme} (Lv ${theme.level})`;
     select.appendChild(option);
   });
 
@@ -416,7 +401,10 @@ function getFilteredThemes(levelMin, levelMax) {
 
 function applyModeVisibility() {
   const wordMode = ui.optionsForm.elements.wordMode.value;
-  ui.optionsForm.elements.selectedTheme.disabled = wordMode !== "theme";
+  const themeLabel = ui.optionsForm.elements.selectedTheme.closest("label");
+  if (themeLabel) {
+    themeLabel.hidden = wordMode !== "theme";
+  }
 }
 
 function wireEvents() {
@@ -916,8 +904,9 @@ function useHint() {
 
   const word = unsolved[0];
   const previousStage = state.game.revealedStagesByWord[word] ?? -1;
-  const stageIndex = Math.min(previousStage + 1, state.config.hintProgression.length - 1);
-  const stage = state.config.hintProgression[stageIndex];
+  const effectiveStages = state.config.hintProgressionEnabled ? HINT_STAGES : [HINT_STAGES[0]];
+  const stageIndex = Math.min(previousStage + 1, effectiveStages.length - 1);
+  const stage = effectiveStages[stageIndex];
 
   state.game.revealedStagesByWord[word] = stageIndex;
   state.game.hintPoints -= cost;

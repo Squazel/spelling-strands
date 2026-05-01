@@ -172,37 +172,34 @@ button:focus-visible,
 }
 
 .cell {
-  border: 1px solid rgba(85, 58, 36, 0.25);
-  border-radius: 11px;
+  appearance: none;
+  border: none;
+  border-radius: 8px;
   min-height: clamp(36px, 6.8vw, 52px);
-  background: linear-gradient(180deg, #fff 0%, #fff2e7 100%);
+  background: rgba(255, 242, 228, 0.85);
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.03em;
   cursor: pointer;
-  transition: transform 0.14s ease, box-shadow 0.14s ease, background 0.2s ease;
+  transition: background 0.15s ease;
   touch-action: none;
 }
 
 .cell:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 7px 14px rgba(83, 53, 28, 0.15);
+  background: rgba(255, 222, 192, 0.95);
 }
 
 .cell.in-path {
-  background: linear-gradient(145deg, #ff8a56, #ff6b2c);
-  border-color: #ea5b1f;
+  background: #ff7a42;
   color: #fff;
 }
 
 .grid[data-color-mode="rainbow"] .cell.in-path {
   background: hsl(var(--hue, 24) 84% 58%);
-  border-color: hsl(var(--hue, 24) 84% 45%);
 }
 
 .cell.found-target {
-  background: linear-gradient(160deg, #43a164, #2f8f4e);
-  border-color: #1b6c36;
+  background: #3a9e5e;
   color: #fff;
 }
 

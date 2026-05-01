@@ -84,11 +84,10 @@
             <input type="number" name="maxHintsPerGame" min="0" max="20" step="1" value="5">
           </label>
 
-          <label>
-            Hint progression order
-            <input type="text" name="hintProgression" value="letters,first-letter,order" aria-describedby="hint-order-help">
+          <label class="checkbox-row">
+            <input type="checkbox" name="hintProgressionEnabled" checked>
+            <span>Enable hint progression</span>
           </label>
-          <p id="hint-order-help" class="field-help">Comma-separated stages. Supported: letters, first-letter, order.</p>
 
           <div class="button-row">
             <button type="submit" class="primary">New Game</button>
