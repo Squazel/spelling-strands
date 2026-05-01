@@ -8,9 +8,10 @@ const GRID_PRESETS = {
 };
 
 const HINT_COST = {
+  always: 0,
   easy: 1,
-  normal: 2,
-  hard: 3
+  normal: 3,
+  hard: 5
 };
 
 const HINT_STAGES = ["letters", "first-letter", "order"];
@@ -328,7 +329,7 @@ function validateConfig(raw) {
     config.colorMode = DEFAULT_CONFIG.colorMode;
   }
 
-  if (!["easy", "normal", "hard"].includes(config.hintDifficulty)) {
+  if (!["always", "easy", "normal", "hard"].includes(config.hintDifficulty)) {
     config.hintDifficulty = DEFAULT_CONFIG.hintDifficulty;
   }
 
@@ -644,7 +645,10 @@ function renderAll() {
 }
 
 function renderRoundTitle() {
-  ui.roundTitle.textContent = `Round: ${state.game.themeName}`;
+  const { levelMin, levelMax } = state.config;
+  const levelStr = levelMin === levelMax ? `Level ${levelMin}` : `Level ${levelMin} to ${levelMax}`;
+  const themeStr = state.game.themeName || "Random";
+  ui.roundTitle.textContent = `${levelStr} — ${themeStr}`;
 }
 
 function renderStats() {
@@ -1022,7 +1026,7 @@ function useHint() {
   }
 
   const cost = getHintCost(state.config.hintDifficulty);
-  if (state.game.hintPoints < cost) {
+  if (cost > 0 && state.game.hintPoints < cost) {
     setStatus(`Need ${cost} hint points to use a hint.`, "warn");
     return;
   }
@@ -1052,7 +1056,7 @@ function useHint() {
 }
 
 function getHintCost(difficulty) {
-  return HINT_COST[difficulty] || HINT_COST.normal;
+  return difficulty in HINT_COST ? HINT_COST[difficulty] : HINT_COST.normal;
 }
 
 function buildHintText(word, stage) {
