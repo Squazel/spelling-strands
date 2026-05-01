@@ -71,6 +71,8 @@ const state = {
     targetSet: new Set(),
     spangram: null,
     foundWords: new Set(),
+    foundWordPaths: new Map(),
+    foundCellIndices: new Map(),
     score: 0,
     hintPoints: 0,
     hintsUsed: 0,
@@ -111,34 +113,20 @@ async function loadWordData() {
   const wordsText = await fetchTextSafe("data/words.txt");
   let parsedThemes = parseWordsText(wordsText || "");
 
-  const usingFallback = !parsedThemes.length;
-  if (usingFallback) {
+  if (!parsedThemes.length) {
     parsedThemes = FALLBACK_DATA.themes;
   }
 
   state.data.themes = parsedThemes;
   state.data.wordPool = buildWordPool(parsedThemes);
 
-  // Load dictionary — keep short words intact; minimum submission length is enforced at game time
-  const rawDict = await fetchJsonSafe("data/dictionary.json");
-  const dictionaryWords = Array.isArray(rawDict)
-    ? [...new Set(rawDict.map(w => normalizeWord(w)).filter(w => w.length > 0))]
+  // Dictionary is optional (needed only for "allow any word" hints); fails gracefully.
+  const dictionaryText = await fetchTextSafe("data/dictionary.txt");
+  const parsedDictionaryWords = parseDictionaryText(dictionaryText);
+  const dictionaryWords = parsedDictionaryWords.length
+    ? parsedDictionaryWords
     : buildKidsDictionaryFromThemes(parsedThemes);
   state.data.dictionary = new Set(dictionaryWords);
-
-  updateThemeSourceInfo(parsedThemes, usingFallback);
-}
-
-function updateThemeSourceInfo(themes, usingFallback) {
-  const el = document.getElementById("theme-source-info");
-  if (!el) return;
-  if (usingFallback) {
-    el.textContent = "⚠ Using fallback data — open via a local server to load words.txt.";
-    el.style.color = "#b06020";
-  } else {
-    el.textContent = `${themes.length} themes loaded from words.txt.`;
-    el.style.color = "";
-  }
 }
 
 async function fetchTextSafe(path) {
@@ -153,24 +141,12 @@ async function fetchTextSafe(path) {
   }
 }
 
-async function fetchJsonSafe(path) {
-  try {
-    const response = await fetch(path);
-    if (!response.ok) {
-      return null;
-    }
-    return response.json();
-  } catch {
-    return null;
-  }
-}
-
 function parseWordsText(rawText) {
   if (!rawText.trim()) {
     return [];
   }
 
-  const headingPattern = /^\[\s*Lv\s*(\d+)\s+(.+?)\s*\]$/i;
+  const headingPattern = /^\[\s*Lv\s*(\d+)\s*(.*?)\s*\]$/i;
   const lines = rawText.split(/\r?\n/);
   const themes = [];
   let current = null;
@@ -184,11 +160,12 @@ function parseWordsText(rawText) {
     const headingMatch = trimmed.match(headingPattern);
     if (headingMatch) {
       const level = Number.parseInt(headingMatch[1], 10);
+      // Theme name is everything after "Lv <number>" inside [ ... ]
       const themeName = headingMatch[2].trim();
       current = {
         id: buildThemeId(level, themeName, themes.length),
         level: Number.isFinite(level) ? level : 1,
-        theme: themeName || "Untitled Theme",
+        theme: themeName || "General",
         words: []
       };
       themes.push(current);
@@ -244,6 +221,29 @@ function buildThemeId(level, theme, index) {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
   return `lv${level}-${slug || "theme"}-${index}`;
+}
+
+function normalizeThemeKey(themeName) {
+  return String(themeName || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+}
+
+function parseDictionaryText(rawText) {
+  if (!rawText.trim()) {
+    return [];
+  }
+
+  const unique = new Set();
+  rawText.split(/\r?\n/).forEach((line) => {
+    const normalized = normalizeWord(line);
+    if (normalized.length > 0) {
+      unique.add(normalized);
+    }
+  });
+
+  return [...unique];
 }
 
 function normalizeWordList(words) {
@@ -401,14 +401,27 @@ function populateThemeOptions() {
   anyOption.textContent = "Any theme";
   select.appendChild(anyOption);
 
+  const distinctThemes = new Map();
   filtered.forEach((theme) => {
+    const key = normalizeThemeKey(theme.theme);
+    if (!key) {
+      return;
+    }
+    if (!distinctThemes.has(key)) {
+      distinctThemes.set(key, theme.theme.trim());
+    }
+  });
+
+  [...distinctThemes.entries()]
+    .sort((a, b) => a[1].localeCompare(b[1]))
+    .forEach(([key, label]) => {
     const option = document.createElement("option");
-    option.value = theme.id;
-    option.textContent = `${theme.theme} (Lv ${theme.level})`;
+    option.value = key;
+    option.textContent = label;
     select.appendChild(option);
   });
 
-  const exists = filtered.some((theme) => theme.id === previous);
+  const exists = previous === "any" || distinctThemes.has(previous);
   select.value = exists ? previous : "any";
   state.config.selectedTheme = select.value;
 }
@@ -489,6 +502,8 @@ function startNewGame() {
       targetSet: new Set(),
       spangram: null,
       foundWords: new Set(),
+      foundWordPaths: new Map(),
+      foundCellIndices: new Map(),
       score: 0,
       hintPoints: 0,
       hintsUsed: 0,
@@ -521,6 +536,8 @@ function startNewGame() {
     targetSet: new Set(targets),
     spangram,
     foundWords: new Set(),
+    foundWordPaths: new Map(),
+    foundCellIndices: new Map(),
     score: 0,
     hintPoints: 0,
     hintsUsed: 0,
@@ -535,22 +552,41 @@ function startNewGame() {
 
 function chooseSourceWords(wordMode) {
   const filteredThemes = getFilteredThemes(state.config.levelMin, state.config.levelMax);
+  const activeThemes = filteredThemes.length ? filteredThemes : state.data.themes;
 
   if (wordMode === "theme") {
-    let selectedPool = filteredThemes;
-
     if (state.config.selectedTheme !== "any") {
-      selectedPool = filteredThemes.filter((theme) => theme.id === state.config.selectedTheme);
+      const selectedPool = activeThemes.filter(
+        (theme) => normalizeThemeKey(theme.theme) === state.config.selectedTheme
+      );
+
+      if (selectedPool.length) {
+        return {
+          themeName: selectedPool[0].theme,
+          words: buildWordPool(selectedPool)
+        };
+      }
     }
 
-    if (!selectedPool.length) {
-      selectedPool = filteredThemes.length ? filteredThemes : state.data.themes;
+    // Pick a random distinct theme name and pool words across matching levels.
+    const grouped = new Map();
+    activeThemes.forEach((theme) => {
+      const key = normalizeThemeKey(theme.theme);
+      if (!grouped.has(key)) {
+        grouped.set(key, []);
+      }
+      grouped.get(key).push(theme);
+    });
+
+    const groupEntries = [...grouped.entries()];
+    if (!groupEntries.length) {
+      return { themeName: "No words", words: [] };
     }
 
-    const selected = randomItem(selectedPool);
+    const [_, groupThemes] = randomItem(groupEntries);
     return {
-      themeName: `Lv ${selected.level} ${selected.theme}`,
-      words: selected.words
+      themeName: groupThemes[0].theme,
+      words: buildWordPool(groupThemes)
     };
   }
 
@@ -653,21 +689,59 @@ function renderGrid() {
       }
     }
 
-    if (isLetterPartOfFoundTarget(index)) {
+    const foundType = state.game.foundCellIndices.get(index);
+    if (foundType === "spangram") {
+      button.classList.add("found-spangram");
+    } else if (foundType === "found") {
       button.classList.add("found-target");
     }
 
     ui.grid.appendChild(button);
   });
+
+  renderPathLines();
 }
 
-function isLetterPartOfFoundTarget(index) {
-  const letter = state.game.gridLetters[index];
-  if (!letter) {
-    return false;
+function renderPathLines() {
+  const svg = document.getElementById("path-svg");
+  if (!svg) return;
+  svg.innerHTML = "";
+
+  const svgRect = svg.getBoundingClientRect();
+  if (!svgRect.width) return;
+  const cells = ui.grid.querySelectorAll(".cell");
+
+  function getCellCenter(cellIndex) {
+    const cell = cells[cellIndex];
+    if (!cell) return null;
+    const r = cell.getBoundingClientRect();
+    return { x: r.left + r.width / 2 - svgRect.left, y: r.top + r.height / 2 - svgRect.top };
   }
 
-  return [...state.game.foundWords].some((word) => word.includes(letter));
+  function drawPath(indices, stroke, width) {
+    for (let i = 0; i < indices.length - 1; i++) {
+      const a = getCellCenter(indices[i]);
+      const b = getCellCenter(indices[i + 1]);
+      if (!a || !b) continue;
+      const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+      line.setAttribute("x1", a.x); line.setAttribute("y1", a.y);
+      line.setAttribute("x2", b.x); line.setAttribute("y2", b.y);
+      line.setAttribute("stroke", stroke);
+      line.setAttribute("stroke-width", width);
+      line.setAttribute("stroke-linecap", "round");
+      svg.appendChild(line);
+    }
+  }
+
+  // Found word lines (drawn first, behind active path)
+  for (const [word, indices] of state.game.foundWordPaths) {
+    drawPath(indices, word === state.game.spangram ? "#c99a10" : "#3a9e5e", "4");
+  }
+
+  // Active path on top
+  if (state.game.currentPath.length >= 2) {
+    drawPath(state.game.currentPath, "#4da8d4", "5");
+  }
 }
 
 function renderCurrentWord() {
@@ -886,11 +960,18 @@ function submitCurrentWord() {
 }
 
 function handleFoundTargetWord(word) {
+  const isSpangram = word === state.game.spangram;
+
+  // Record which cell indices belong to this found word so they persist on the grid
+  const pathSnapshot = [...state.game.currentPath];
+  state.game.foundWordPaths.set(word, pathSnapshot);
+  pathSnapshot.forEach((idx) => {
+    state.game.foundCellIndices.set(idx, isSpangram ? "spangram" : "found");
+  });
+
   state.game.foundWords.add(word);
   state.game.score += word.length * 10;
   earnHintPoint(word, true);
-
-  const isSpangram = word === state.game.spangram;
   const done = state.game.foundWords.size === state.game.targetWords.length;
 
   let msg;
