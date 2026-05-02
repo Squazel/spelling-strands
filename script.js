@@ -1,5 +1,4 @@
 const STORAGE_KEY = "spelling-strands-config";
-const KIDS_DICTIONARY_MAX_LEVEL = 2;
 
 const GRID_PRESETS = {
   small: { side: 6, targetCount: 6 },
@@ -23,41 +22,18 @@ const DEFAULT_CONFIG = {
   levelMax: 5,
   gridSize: "medium",
   colorMode: "single",
-  allowAnyWordHints: false,
+  allowAnyWordHints: true,
   hintDifficulty: "normal",
   maxHintsPerGame: 5,
   hintProgressionEnabled: true
 };
 
-const FALLBACK_DATA = {
-  themes: [
-    {
-      id: "lv1-garden",
-      level: 1,
-      theme: "Garden",
-      words: ["ROOT", "STEM", "LEAF", "BLOOM", "PETAL", "SOIL", "SEED", "VINE", "MOSS"]
-    },
-    {
-      id: "lv1-ocean",
-      level: 1,
-      theme: "Ocean",
-      words: ["REEF", "TIDE", "WHALE", "CORAL", "KELP", "ANCHOR", "FOAM", "CURRENT", "SHELL"]
-    },
-    {
-      id: "lv1-school-day",
-      level: 1,
-      theme: "School Day",
-      words: ["PENCIL", "ERASER", "BINDER", "RECESS", "LOCKER", "CHALK", "QUIZ", "LIBRARY", "STUDENT"]
-    }
-  ]
-};
-
 const state = {
   config: { ...DEFAULT_CONFIG },
   data: {
-    themes: FALLBACK_DATA.themes,
-    wordPool: buildWordPool(FALLBACK_DATA.themes),
-    dictionary: new Set(buildKidsDictionaryFromThemes(FALLBACK_DATA.themes))
+    themes: [],
+    wordPool: [],
+    dictionary: new Set()
   },
   game: {
     themeName: "",
@@ -112,22 +88,21 @@ async function init() {
 
 async function loadWordData() {
   const wordsText = await fetchTextSafe("data/words.txt");
-  let parsedThemes = parseWordsText(wordsText || "");
+  const parsedThemes = parseWordsText(wordsText || "");
 
   if (!parsedThemes.length) {
-    parsedThemes = FALLBACK_DATA.themes;
+    console.error("Failed to load data/words.txt or file contains no valid themes.");
   }
 
   state.data.themes = parsedThemes;
   state.data.wordPool = buildWordPool(parsedThemes);
 
-  // Dictionary is optional (needed only for "allow any word" hints); fails gracefully.
   const dictionaryText = await fetchTextSafe("data/dictionary.txt");
   const parsedDictionaryWords = parseDictionaryText(dictionaryText);
-  const dictionaryWords = parsedDictionaryWords.length
-    ? parsedDictionaryWords
-    : buildKidsDictionaryFromThemes(parsedThemes);
-  state.data.dictionary = new Set(dictionaryWords);
+  if (!parsedDictionaryWords.length) {
+    console.error("Failed to load data/dictionary.txt or file is empty.");
+  }
+  state.data.dictionary = new Set(parsedDictionaryWords);
 }
 
 async function fetchTextSafe(path) {
@@ -271,31 +246,6 @@ function buildWordPool(themes) {
     });
   });
   return [...pool];
-}
-
-function buildKidsDictionaryFromThemes(themes) {
-  const dictionary = new Set();
-
-  themes.forEach((theme) => {
-    if (theme.level <= KIDS_DICTIONARY_MAX_LEVEL) {
-      theme.words.forEach((word) => {
-        dictionary.add(word);
-      });
-    }
-  });
-
-  // A small set of common school-age words to smooth gameplay for "any word" mode.
-  [
-    "AND", "THE", "THAT", "WITH", "FROM", "THEIR", "THERE", "AFTER", "BEFORE",
-    "SCHOOL", "CLASS", "READ", "WRITE", "SPELL", "WORD", "WORDS", "BOOK", "LIBRARY"
-  ].forEach((word) => {
-    const normalized = normalizeWord(word);
-    if (normalized.length >= 3) {
-      dictionary.add(normalized);
-    }
-  });
-
-  return [...dictionary];
 }
 
 function normalizeWord(word) {
