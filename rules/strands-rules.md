@@ -4,7 +4,7 @@ This document defines the intended game rules for the Strands-style mode in this
 
 ## 1. Scope and Terms
 
-- Board: A square grid of letters.
+- Board: A rectangular grid of letters.
 - Cell: One letter position in the board.
 - Target word: A puzzle word the player is expected to find.
 - Path: An ordered sequence of selected cells.
@@ -12,6 +12,13 @@ This document defines the intended game rules for the Strands-style mode in this
 - Spangram: A target word whose path touches one edge and the opposite edge of the board.
 
 ## 2. Puzzle Setup Rules
+
+### 2.0 Board Sizes
+
+- Supported board presets are:
+  - small: 6 rows x 4 cols
+  - medium: 8 rows x 6 cols
+  - large: 10 rows x 8 cols
 
 ### 2.1 Word Source and Filtering
 
@@ -25,8 +32,9 @@ This document defines the intended game rules for the Strands-style mode in this
 
 - Target words are selected randomly from the active candidate pool.
 - Selection must support replacement attempts (drop and pick different words) until a valid puzzle is found.
+- If selected target words do not fill the board exactly, additional words may be selected from General list(s) to complete the board.
 - Valid puzzle requirement:
-  - The total number of letters across selected target words equals the total number of board cells exactly.
+  - The total number of letters across all selected puzzle words equals the total number of board cells exactly.
 
 ### 2.3 Board Placement Constraints
 
@@ -44,8 +52,8 @@ This document defines the intended game rules for the Strands-style mode in this
 - Spangram must satisfy edge-to-opposite-edge path coverage:
   - The first and last cells of the spangram path should be on opposite board edges.
   - Opposite pairs are top-bottom or left-right.
-- Puzzle generation should prefer exactly one spangram per board.
-- If multiple candidates are possible during generation, generator should retry selection/placement to reduce to one.
+- Puzzle generation should attempt to place a spangram when possible.
+- If no spangram can be placed, the puzzle is still valid.
 
 ## 3. Player Input and Guessing Rules
 
@@ -61,7 +69,9 @@ This document defines the intended game rules for the Strands-style mode in this
 
 - Submitted word is the letters of the active path in path order.
 - Minimum submitted length is 3.
+- Tapping/clicking the current final selected cell should submit the current path.
 - Duplicate submissions of already-found target words are rejected.
+- After submit or reject, active path selection must be fully cleared before the next word attempt.
 
 ### 3.3 Guess Validation
 
@@ -69,15 +79,18 @@ This document defines the intended game rules for the Strands-style mode in this
 - If not a target word and allow-any-word-hints is enabled:
   - Accept only if word is in dictionary.
 - Otherwise reject as invalid for puzzle progress.
+- Finding a target word does not award hint points.
 
 ## 4. Hints Rules
 
 - Hints operate on unsolved target words only.
+- Hint points are earned from valid non-target dictionary words only.
 - Hint progression stages (when enabled):
   1. Highlight/circle all cells of the target word path.
   2. Flash the first cell in that highlighted path.
   3. Flash highlighted cells in path order.
 - Hint visuals must reference actual placed cells for the target word.
+- Once stage 3 has been reached for a word, re-requesting the hint should replay stage 3 without consuming additional hint points.
 
 ## 5. Completion Rules
 

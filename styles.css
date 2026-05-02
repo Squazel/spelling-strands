@@ -201,17 +201,76 @@ button:focus-visible,
   font-size: 0.75rem;
 }
 
+.hint-points-bar {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgba(79, 56, 39, 0.24);
+  border-radius: 999px;
+  background: #fff7d4;
+  color: var(--ink);
+  padding: 0;
+  font-size: 0.75rem;
+  min-width: 220px;
+  text-align: left;
+}
+
+.hint-points-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  opacity: 0;
+  background: #f7c948;
+  transition: width 160ms ease;
+}
+
+.hint-points-bar.has-progress .hint-points-fill {
+  opacity: 1;
+}
+
+.hint-points-bar.is-full .hint-points-fill {
+  background: #3a9e5e;
+}
+
+.hint-points-text {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 0.18rem 0.5rem;
+  font-weight: 700;
+}
+
 .grid-wrap {
   position: relative;
   flex: 1 1 0;
   min-height: 0;
   min-width: 0;
   margin: 0.3rem 0;
-  /* stay square and never taller than available flex space */
-  aspect-ratio: 1;
+  /* keep board ratio and never exceed available flex height */
+  aspect-ratio: var(--board-ratio, 1);
   align-self: center;
   max-height: 100%;
   width: auto;
+}
+
+.grid-error-banner {
+  position: absolute;
+  left: 6%;
+  right: 6%;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 3;
+  background: rgba(186, 33, 33, 0.93);
+  color: #fff;
+  text-align: center;
+  padding: 0.55rem 0.7rem;
+  border-radius: 10px;
+  font-weight: 700;
+  font-size: 0.85rem;
 }
 
 .path-svg {
@@ -225,10 +284,12 @@ button:focus-visible,
 }
 
 .grid {
-  --size: 7;
+  --rows: 8;
+  --cols: 6;
+  --board-ratio: calc(var(--cols) / var(--rows));
   display: grid;
-  grid-template-columns: repeat(var(--size), 1fr);
-  grid-template-rows: repeat(var(--size), 1fr);
+  grid-template-columns: repeat(var(--cols), 1fr);
+  grid-template-rows: repeat(var(--rows), 1fr);
   gap: 0.3rem;
   width: 100%;
   height: 100%;
@@ -268,6 +329,11 @@ button:focus-visible,
   color: #fff;
 }
 
+.cell.invalid-flash {
+  background: #cc2f2f !important;
+  color: #fff !important;
+}
+
 .grid[data-color-mode="rainbow"] .cell.in-path {
   background: hsl(var(--hue, 24) 80% 52%);
   color: #fff;
@@ -291,8 +357,13 @@ button:focus-visible,
   animation: hintPulse 0.75s ease-in-out infinite;
 }
 
+.cell.hint-first-fill {
+  background: #fff1b8;
+  color: #6b4f00;
+}
+
 .cell.hint-flash-order {
-  animation: hintPulse 0.65s ease-in-out 2;
+  animation: hintPulse 0.65s ease-in-out 1;
   animation-delay: calc(var(--hint-order, 0) * 180ms);
 }
 

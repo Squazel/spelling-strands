@@ -51,9 +51,9 @@
           <label>
             Grid size
             <select name="gridSize">
-              <option value="small">Small</option>
-              <option value="medium" selected>Medium</option>
-              <option value="large">Large</option>
+              <option value="small">Small (6x4)</option>
+              <option value="medium" selected>Medium (8x6)</option>
+              <option value="large">Large (10x8)</option>
             </select>
           </label>
 
@@ -82,7 +82,7 @@
 
           <label>
             Max hints per game
-            <input type="number" name="maxHintsPerGame" min="0" max="20" step="1" value="5">
+            <input type="number" name="maxHintsPerGame" min="0" max="50" step="1" value="50">
           </label>
 
           <label class="checkbox-row">
@@ -108,6 +108,7 @@
         <div class="grid-wrap">
           <svg id="path-svg" class="path-svg" aria-hidden="true"></svg>
           <div id="grid" class="grid" role="grid" aria-label="Letter grid"></div>
+          <div id="grid-error-banner" class="grid-error-banner" hidden></div>
         </div>
 
         <div class="current-word-wrap">

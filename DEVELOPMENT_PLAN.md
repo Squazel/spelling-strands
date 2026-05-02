@@ -17,10 +17,10 @@ Ship a polished Strands-style spelling game in small, safe iterations while keep
 ## Phase 2: Hint System Completion
 
 - [ ] Make hint progression per target word fully explicit in UI
-- [ ] Show visual hint overlays on grid for revealed letters/order cues
+- [x] Show visual hint overlays on grid for revealed letters/order cues
 - [ ] Tune hint difficulty thresholds based on playtests
 - [ ] Ensure max-hint cap behavior is clear and tested across edge cases
-- [ ] Add robust duplicate-prevention for any-word hint credit
+- [x] Add robust duplicate-prevention for any-word hint credit
 
 ## Phase 3: Data and Puzzle Quality
 
