@@ -2,6 +2,21 @@
 
 ---
 
+## v0.3 — May 3, 2026
+
+### Updates
+
+- **Rainbow mode redesigned**: Color is now applied per found word, not per active-path letter. Each solved word is assigned a unique persistent neon hue from a fixed palette; all its grid cells and its entry in the Found Words list share that colour. Single-color mode is unaffected.
+- **Use Hint button turns green**: When hint points reach the cost threshold the Use Hint button turns green to signal it is ready, matching the full-bar colour of the hint progress bar.
+- **Hint status text no longer reveals the word**: Status messages after using a hint (e.g. "Hint spelt: letters for a word are highlighted on the grid.") no longer name the target word before it is found.
+- **Hint status wording unified**: Both first-use and replay now show "Hint spelt: …"; duplicate prefix "Hint" removed.
+- **Hint order animation slowed**: Per-letter pulse duration doubled to 1.3 s; stagger between letters doubled to 360 ms, giving players more time to register each step.
+- **Board layout stability**: Status message line now always reserves its full height via `flex-basis: 100%` and `min-height`, preventing the board from resizing when hint or result text appears.
+- **Grid sizing stability**: Cell `box-shadow` pre-seeded as transparent so adding hint-circle rings does not trigger a compositing-layer change; `filter: brightness()` removed from hint keyframe for the same reason.
+- **Found Words list rainbow coloring**: In rainbow mode, each solved word chip in the Found Words panel is filled with the same neon hue as its grid cells.
+
+---
+
 ## v0.2 — May 2, 2026
 
 ### Updates

@@ -15,6 +15,9 @@ const HINT_COST = {
 
 const HINT_STAGES = ["letters", "first-letter", "order"];
 
+// Evenly-spaced hues for rainbow found-word coloring (one per word, cycles if needed)
+const RAINBOW_HUES = [0, 30, 60, 120, 175, 210, 260, 300, 340, 15];
+
 const DEFAULT_CONFIG = {
   wordMode: "theme",
   selectedTheme: "any",
@@ -53,6 +56,7 @@ const state = {
     foundWordOrder: [],
     foundWordPaths: new Map(),
     foundCellIndices: new Map(),
+    foundCellColorIndex: new Map(),
     guessedWords: new Set(),
     score: 0,
     hintPoints: 0,
@@ -505,6 +509,7 @@ function startNewGame() {
       foundWordOrder: [],
       foundWordPaths: new Map(),
       foundCellIndices: new Map(),
+      foundCellColorIndex: new Map(),
       guessedWords: new Set(),
       score: 0,
       hintPoints: 0,
@@ -541,6 +546,7 @@ function startNewGame() {
       foundWordOrder: [],
       foundWordPaths: new Map(),
       foundCellIndices: new Map(),
+      foundCellColorIndex: new Map(),
       guessedWords: new Set(),
       score: 0,
       hintPoints: 0,
@@ -579,6 +585,7 @@ function startNewGame() {
     foundWordOrder: [],
     foundWordPaths: new Map(),
     foundCellIndices: new Map(),
+    foundCellColorIndex: new Map(),
     guessedWords: new Set(),
     score: 0,
     hintPoints: 0,
@@ -997,6 +1004,11 @@ function renderStats() {
     <span class="hint-points-text">${hintBarText}</span>
   `;
   ui.stats.appendChild(hintBar);
+
+  // Mirror hint-available state on the Use Hint button
+  if (ui.useHint) {
+    ui.useHint.classList.toggle("hint-available", fillRatio >= 1);
+  }
 }
 
 function renderGrid() {
@@ -1030,10 +1042,6 @@ function renderGrid() {
 
     if (state.game.pathSet.has(index)) {
       button.classList.add("in-path");
-      if (state.config.colorMode === "rainbow") {
-        const order = state.game.currentPath.indexOf(index);
-        button.style.setProperty("--hue", String((order * 33 + 20) % 360));
-      }
     }
 
     const foundType = state.game.foundCellIndices.get(index);
@@ -1041,6 +1049,12 @@ function renderGrid() {
       button.classList.add("found-spangram");
     } else if (foundType === "found") {
       button.classList.add("found-target");
+      if (state.config.colorMode === "rainbow") {
+        const colorIdx = state.game.foundCellColorIndex.get(index);
+        if (colorIdx !== undefined) {
+          button.style.setProperty("--word-hue", String(RAINBOW_HUES[colorIdx % RAINBOW_HUES.length]));
+        }
+      }
     }
 
     if (hintIndexSet.has(index)) {
@@ -1125,13 +1139,18 @@ function renderFoundWords() {
     return;
   }
 
-  found.forEach((word) => {
+  found.forEach((word, orderIndex) => {
     const item = document.createElement("li");
     if (word === state.game.spangram) {
       item.classList.add("spangram-word");
       item.textContent = `✨ ${word}`;
     } else {
       item.textContent = word;
+      if (state.config.colorMode === "rainbow") {
+        const hue = RAINBOW_HUES[orderIndex % RAINBOW_HUES.length];
+        item.style.setProperty("--word-hue", String(hue));
+        item.classList.add("rainbow-word");
+      }
     }
     ui.foundWords.appendChild(item);
   });
@@ -1372,6 +1391,10 @@ function handleFoundTargetWord(word) {
 
   state.game.foundWords.add(word);
   state.game.foundWordOrder.push(word);
+  if (!isSpangram) {
+    const colorIndex = state.game.foundWordOrder.length - 1;
+    pathSnapshot.forEach((idx) => state.game.foundCellColorIndex.set(idx, colorIndex));
+  }
   state.game.guessedWords.add(word);
   if (state.game.hintVisual?.word === word) {
     state.game.hintVisual = null;
@@ -1460,9 +1483,9 @@ function useHint() {
 
   const hintText = buildHintText(word, stage);
   if (isFinalStageReplay) {
-    setStatus(`Hint replayed: ${hintText}`, "good");
+    setStatus(`Hint spelt: ${hintText}`, "good");
   } else {
-    setStatus(`Hint used: ${hintText}`, "good");
+    setStatus(`Hint spelt: ${hintText}`, "good");
   }
   renderAll();
 }
@@ -1473,14 +1496,14 @@ function getHintCost(difficulty) {
 
 function buildHintText(word, stage) {
   if (stage === "letters") {
-    return `Hint for ${word}: letters highlighted on the grid.`;
+    return `letters for a word are highlighted on the grid.`;
   }
 
   if (stage === "first-letter") {
-    return `Hint for ${word}: first highlighted letter is flashing.`;
+    return `the first letter of a word is flashing.`;
   }
 
-  return `Hint for ${word}: highlighted letters are flashing in order.`;
+  return `the letters of a word are flashing in order.`;
 }
 
 function setStatus(text, tone) {

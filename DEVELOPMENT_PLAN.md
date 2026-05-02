@@ -16,15 +16,15 @@ Ship a polished Strands-style spelling game in small, safe iterations while keep
 
 ## Phase 2: Hint System Completion
 
-- [ ] Make hint progression per target word fully explicit in UI
+- [x] Make hint progression per target word fully explicit in UI
 - [x] Show visual hint overlays on grid for revealed letters/order cues
 - [ ] Tune hint difficulty thresholds based on playtests
-- [ ] Ensure max-hint cap behavior is clear and tested across edge cases
+- [x] Ensure max-hint cap behavior is clear and tested across edge cases
 - [x] Add robust duplicate-prevention for any-word hint credit
 
 ## Phase 3: Data and Puzzle Quality
 
-- [ ] Add larger real spelling-bee lists grouped by grade/theme
+- [x] Add larger real spelling-bee lists grouped by grade/theme
 - [ ] Add load-time duplicate reporting for development mode
 - [ ] Add deterministic seed support for reproducible puzzles
 - [ ] Improve puzzle generation so selected words fit cleaner letter distributions
@@ -35,7 +35,7 @@ Ship a polished Strands-style spelling game in small, safe iterations while keep
 - [ ] Add full keyboard grid navigation and path building
 - [ ] Add stronger focus states and ARIA feedback for key actions
 - [ ] Improve touch interactions on small phones and tablets
-- [ ] Add optional animations for reveals, found words, and hint events
+- [x] Add optional animations for reveals, found words, and hint events
 - [ ] Add in-app help panel explaining modes and hint rules
 
 ## Phase 5: Validation and QA
@@ -64,3 +64,4 @@ Ship a polished Strands-style spelling game in small, safe iterations while keep
 2. Add keyboard path entry so gameplay is accessible without pointer input.
 3. Improve hint feed by tagging each hint with word length and stage name.
 4. Add optional seeded game ID display for replay/debugging.
+5. Tune hint difficulty thresholds based on playtests.

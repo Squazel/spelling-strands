@@ -91,12 +91,19 @@ This document defines the intended game rules for the Strands-style mode in this
   3. Flash highlighted cells in path order.
 - Hint visuals must reference actual placed cells for the target word.
 - Once stage 3 has been reached for a word, re-requesting the hint should replay stage 3 without consuming additional hint points.
+- Hint status messages must not reveal the target word name before it is found.
+- The Use Hint button should provide a visual signal (green) when a hint is ready to use.
 
-## 5. Completion Rules
+## 5. Visual Modes
+
+- **Single-color mode**: All found (non-spangram) target words are shown in one uniform colour on the grid and in the found-words list.
+- **Rainbow mode**: Each found (non-spangram) target word is assigned a unique hue from a fixed palette, in discovery order. All grid cells belonging to that word and its entry in the Found Words list share that hue. The spangram retains its distinct gold colour in both modes.
+
+## 6. Completion Rules
 
 - Puzzle is solved when all selected target words are found.
 
-## 6. Implementation Validation Checklist
+## 7. Implementation Validation Checklist
 
 - Setup validation:
   - Target words exactly fill board letter count.
