@@ -119,7 +119,7 @@ volt
 wire
 worm
 
-[Lv 1 Sports]
+[Lv 1 Sports and Leisure]
 golf
 match
 netball

@@ -46,6 +46,7 @@ const state = {
     pathChangedByDrag: false,
     targetWords: [],
     targetSet: new Set(),
+    targetWordPaths: new Map(),
     spangram: null,
     foundWords: new Set(),
     foundWordPaths: new Map(),
@@ -53,7 +54,7 @@ const state = {
     score: 0,
     hintPoints: 0,
     hintsUsed: 0,
-    hintHistory: [],
+    hintVisual: null,
     solvedAnyWordForHints: new Set(),
     revealedStagesByWord: {}
   }
@@ -68,7 +69,6 @@ const ui = {
   clearPath: document.querySelector("#clear-path"),
   useHint: document.querySelector("#use-hint"),
   foundWords: document.querySelector("#found-words"),
-  hintFeed: document.querySelector("#hint-feed"),
   statusMessage: document.querySelector("#status-message"),
   stats: document.querySelector("#stats"),
   roundTitle: document.querySelector("#round-title")
@@ -80,6 +80,7 @@ async function init() {
   await loadWordData();
   state.config = loadConfig();
   applyConfigToForm(state.config);
+  syncLevelBounds();
   populateThemeOptions();
   applyModeVisibility();
   wireEvents();
@@ -105,16 +106,26 @@ async function loadWordData() {
   state.data.dictionary = new Set(parsedDictionaryWords);
 }
 
-async function fetchTextSafe(path) {
-  try {
-    const response = await fetch(path);
-    if (!response.ok) {
-      return "";
-    }
-    return response.text();
-  } catch {
-    return "";
-  }
+function fetchTextSafe(path) {
+  return new Promise((resolve) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("GET", path, true);
+    xhr.onreadystatechange = function () {
+      if (xhr.readyState === 4) {
+        if (xhr.status === 200 || xhr.status === 0) {
+          resolve(xhr.responseText);
+        } else {
+          console.error(`Failed to load ${path}: status ${xhr.status}`);
+          resolve("");
+        }
+      }
+    };
+    xhr.onerror = function () {
+      console.error(`Error loading ${path}`);
+      resolve("");
+    };
+    xhr.send(null);
+  });
 }
 
 function parseWordsText(rawText) {
@@ -381,6 +392,15 @@ function getFilteredThemes(levelMin, levelMax) {
   return state.data.themes.filter((theme) => theme.level >= levelMin && theme.level <= levelMax);
 }
 
+function syncLevelBounds() {
+  const minEl = ui.optionsForm.elements.levelMin;
+  const maxEl = ui.optionsForm.elements.levelMax;
+  const minVal = Number.parseInt(minEl.value, 10) || 1;
+  const maxVal = Number.parseInt(maxEl.value, 10) || 5;
+  maxEl.min = String(minVal);
+  minEl.max = String(maxVal);
+}
+
 function applyModeVisibility() {
   const wordMode = ui.optionsForm.elements.wordMode.value;
   const themeLabel = ui.optionsForm.elements.selectedTheme.closest("label");
@@ -403,12 +423,14 @@ function wireEvents() {
   });
 
   ui.optionsForm.elements.levelMin.addEventListener("change", () => {
+    syncLevelBounds();
     state.config = readConfigFromForm();
     populateThemeOptions();
     saveConfig(state.config);
   });
 
   ui.optionsForm.elements.levelMax.addEventListener("change", () => {
+    syncLevelBounds();
     state.config = readConfigFromForm();
     populateThemeOptions();
     saveConfig(state.config);
@@ -443,7 +465,7 @@ function startNewGame() {
       ...state.game,
       themeName: "No words",
       side: preset.side,
-      gridLetters: Array.from({ length: cellCount }, () => randomLetter()),
+      gridLetters: Array.from({ length: cellCount }, () => ""),
       currentPath: [],
       pathSet: new Set(),
       drawing: false,
@@ -451,6 +473,7 @@ function startNewGame() {
       pathChangedByDrag: false,
       targetWords: [],
       targetSet: new Set(),
+      targetWordPaths: new Map(),
       spangram: null,
       foundWords: new Set(),
       foundWordPaths: new Map(),
@@ -458,7 +481,7 @@ function startNewGame() {
       score: 0,
       hintPoints: 0,
       hintsUsed: 0,
-      hintHistory: [],
+      hintVisual: null,
       solvedAnyWordForHints: new Set(),
       revealedStagesByWord: {}
     };
@@ -467,12 +490,42 @@ function startNewGame() {
     return;
   }
 
-  const targets = pickTargetWords(source.words, preset.targetCount, cellCount);
-  // Spangram: longest target word (already at index 0 from pickTargetWords ordering)
-  const spangram = targets.length
-    ? [...targets].sort((a, b) => b.length - a.length)[0]
-    : null;
-  const gridLetters = buildGridLetters(targets, cellCount);
+  const built = buildFilledGridFromWordList(source.words, preset.side, preset.targetCount);
+  if (!built) {
+    state.game = {
+      ...state.game,
+      themeName: "No words",
+      side: preset.side,
+      gridLetters: Array.from({ length: cellCount }, () => ""),
+      currentPath: [],
+      pathSet: new Set(),
+      drawing: false,
+      activePointerId: null,
+      pathChangedByDrag: false,
+      targetWords: [],
+      targetSet: new Set(),
+      targetWordPaths: new Map(),
+      spangram: null,
+      foundWords: new Set(),
+      foundWordPaths: new Map(),
+      foundCellIndices: new Map(),
+      score: 0,
+      hintPoints: 0,
+      hintsUsed: 0,
+      hintVisual: null,
+      solvedAnyWordForHints: new Set(),
+      revealedStagesByWord: {}
+    };
+    renderAll();
+    setStatus("Could not build a full-grid adjacent word layout. Try New Game.", "warn");
+    return;
+  }
+
+  const targets = built.words;
+  const spangram = built.spangramWord
+    || (targets.length ? [...targets].sort((a, b) => b.length - a.length)[0] : null);
+  const gridLetters = built.gridLetters;
+  const targetWordPaths = built.targetWordPaths;
 
   state.game = {
     themeName: source.themeName,
@@ -485,6 +538,7 @@ function startNewGame() {
     pathChangedByDrag: false,
     targetWords: targets,
     targetSet: new Set(targets),
+    targetWordPaths,
     spangram,
     foundWords: new Set(),
     foundWordPaths: new Map(),
@@ -492,7 +546,7 @@ function startNewGame() {
     score: 0,
     hintPoints: 0,
     hintsUsed: 0,
-    hintHistory: [],
+    hintVisual: null,
     solvedAnyWordForHints: new Set(),
     revealedStagesByWord: {}
   };
@@ -544,45 +598,269 @@ function chooseSourceWords(wordMode) {
   const poolFromFiltered = buildWordPool(filteredThemes);
   const words = poolFromFiltered.length ? poolFromFiltered : state.data.wordPool;
   return {
-    themeName: `Random Mix (Lv ${state.config.levelMin}-${state.config.levelMax})`,
+    themeName: "Random",
     words
   };
 }
 
-function pickTargetWords(wordSource, desiredCount, cellCount) {
-  if (!wordSource.length) return [];
+function buildFilledGridFromWordList(wordSource, side, minWordCount) {
+  const cellCount = side * side;
+  const candidates = [...new Set(wordSource)].filter((word) => word.length >= 3 && word.length <= cellCount);
 
-  const maxLetters = Math.floor(cellCount * 0.84);
+  if (!candidates.length) {
+    return null;
+  }
 
-  // Sort by length desc; put the longest word first so it's prioritised as the spangram
-  const byLength = [...wordSource].sort((a, b) => b.length - a.length);
-  const candidates = [byLength[0], ...shuffle(byLength.slice(1))];
+  const wordsByLength = new Map();
+  candidates.forEach((word) => {
+    const len = word.length;
+    if (!wordsByLength.has(len)) {
+      wordsByLength.set(len, []);
+    }
+    wordsByLength.get(len).push(word);
+  });
 
-  const selected = [];
-  let usedLetters = 0;
+  for (let attempt = 0; attempt < 260; attempt += 1) {
+    const selected = pickWordsToExactCellCount(wordsByLength, cellCount, minWordCount);
+    if (!selected || !selected.length) {
+      continue;
+    }
 
-  for (const word of candidates) {
-    if (selected.length >= desiredCount) break;
-    if (usedLetters + word.length <= maxLetters) {
-      selected.push(word);
-      usedLetters += word.length;
+    const placement = buildGridFromSelectedWords(selected, side);
+    if (placement) {
+      return {
+        words: shuffle(selected),
+        gridLetters: placement.gridLetters,
+        targetWordPaths: placement.targetWordPaths,
+        spangramWord: placement.spangramWord
+      };
     }
   }
 
-  // Fallback: include at least the shortest word
-  if (!selected.length) {
-    selected.push(byLength[byLength.length - 1]);
-  }
-
-  return selected;
+  return null;
 }
 
-function buildGridLetters(targetWords, cellCount) {
-  const targetLetters = targetWords.join("").split("");
-  const fillCount = Math.max(0, cellCount - targetLetters.length);
-  const fillerLetters = Array.from({ length: fillCount }, () => randomLetter());
-  const combined = [...targetLetters, ...fillerLetters];
-  return shuffle(combined).slice(0, cellCount);
+function pickWordsToExactCellCount(wordsByLength, cellCount, minWordCount) {
+  const lengths = [...wordsByLength.keys()].sort((a, b) => b - a);
+  const usedWords = new Set();
+  const selected = [];
+
+  function pickRandomUnusedWord(length) {
+    const bucket = wordsByLength.get(length) || [];
+    if (!bucket.length) {
+      return null;
+    }
+
+    const start = Math.floor(Math.random() * bucket.length);
+    for (let i = 0; i < bucket.length; i += 1) {
+      const word = bucket[(start + i) % bucket.length];
+      if (!usedWords.has(word)) {
+        return word;
+      }
+    }
+
+    return null;
+  }
+
+  function canFinish(remaining, countSoFar) {
+    if (remaining === 0) {
+      return countSoFar >= minWordCount;
+    }
+    return remaining >= 3;
+  }
+
+  function backtrack(remaining, countSoFar) {
+    if (remaining === 0) {
+      return countSoFar >= minWordCount;
+    }
+
+    if (remaining < 3) {
+      return false;
+    }
+
+    const lengthChoices = shuffle(
+      lengths.filter((len) => len <= remaining && canFinish(remaining - len, countSoFar + 1))
+    );
+
+    for (const len of lengthChoices) {
+      const word = pickRandomUnusedWord(len);
+      if (!word) {
+        continue;
+      }
+
+      usedWords.add(word);
+      selected.push(word);
+
+      if (backtrack(remaining - len, countSoFar + 1)) {
+        return true;
+      }
+
+      selected.pop();
+      usedWords.delete(word);
+    }
+
+    return false;
+  }
+
+  return backtrack(cellCount, 0) ? selected : null;
+}
+
+function buildGridFromSelectedWords(targetWords, side) {
+  const cellCount = side * side;
+  let fallbackPlacement = null;
+
+  for (let boardAttempt = 0; boardAttempt < 140; boardAttempt += 1) {
+    const grid = Array(cellCount).fill("");
+    const targetWordPaths = new Map();
+    let ok = true;
+
+    const placementOrder = [...targetWords].sort((a, b) => b.length - a.length);
+    for (const word of placementOrder) {
+      const path = placeWordAsAdjacentPath(word, side, grid);
+      if (!path) {
+        ok = false;
+        break;
+      }
+
+      targetWordPaths.set(word, path);
+      for (let i = 0; i < path.length; i += 1) {
+        grid[path[i]] = word[i];
+      }
+    }
+
+    if (ok) {
+      const spangramCandidates = findSpangramCandidates(targetWordPaths, side);
+      if (spangramCandidates.length === 1) {
+        return {
+          gridLetters: grid,
+          targetWordPaths,
+          spangramWord: spangramCandidates[0]
+        };
+      }
+
+      if (!fallbackPlacement && spangramCandidates.length > 0) {
+        fallbackPlacement = {
+          gridLetters: [...grid],
+          targetWordPaths: new Map(targetWordPaths),
+          spangramWord: spangramCandidates[0]
+        };
+      }
+
+      continue;
+    }
+  }
+
+  return fallbackPlacement;
+}
+
+function findSpangramCandidates(targetWordPaths, side) {
+  const candidates = [];
+
+  for (const [word, path] of targetWordPaths) {
+    if (!path || path.length < 2) {
+      continue;
+    }
+
+    const start = path[0];
+    const end = path[path.length - 1];
+    if (touchesOppositeEdges(start, end, side)) {
+      candidates.push(word);
+    }
+  }
+
+  return candidates;
+}
+
+function touchesOppositeEdges(a, b, side) {
+  const edgeA = getEdgeFlags(a, side);
+  const edgeB = getEdgeFlags(b, side);
+
+  const topBottom = (edgeA.top && edgeB.bottom) || (edgeA.bottom && edgeB.top);
+  const leftRight = (edgeA.left && edgeB.right) || (edgeA.right && edgeB.left);
+
+  return topBottom || leftRight;
+}
+
+function getEdgeFlags(index, side) {
+  const row = Math.floor(index / side);
+  const col = index % side;
+  return {
+    top: row === 0,
+    bottom: row === side - 1,
+    left: col === 0,
+    right: col === side - 1
+  };
+}
+
+function placeWordAsAdjacentPath(word, side, grid) {
+  const cellCount = side * side;
+  const emptyCells = [];
+  for (let i = 0; i < cellCount; i += 1) {
+    if (!grid[i]) {
+      emptyCells.push(i);
+    }
+  }
+
+  const starts = shuffle(emptyCells);
+
+  for (const start of starts) {
+    const path = [start];
+    const used = new Set(path);
+    if (extendPathForWord(1, word.length, side, grid, path, used)) {
+      return path;
+    }
+  }
+
+  return null;
+}
+
+function extendPathForWord(depth, wordLength, side, grid, path, used) {
+  if (depth >= wordLength) {
+    return true;
+  }
+
+  const current = path[path.length - 1];
+  const neighbors = shuffle(getAdjacentIndices(current, side));
+
+  for (const next of neighbors) {
+    if (used.has(next) || grid[next]) {
+      continue;
+    }
+
+    used.add(next);
+    path.push(next);
+
+    if (extendPathForWord(depth + 1, wordLength, side, grid, path, used)) {
+      return true;
+    }
+
+    path.pop();
+    used.delete(next);
+  }
+
+  return false;
+}
+
+function getAdjacentIndices(index, side) {
+  const row = Math.floor(index / side);
+  const col = index % side;
+  const indices = [];
+
+  for (let dr = -1; dr <= 1; dr += 1) {
+    for (let dc = -1; dc <= 1; dc += 1) {
+      if (dr === 0 && dc === 0) {
+        continue;
+      }
+
+      const nr = row + dr;
+      const nc = col + dc;
+      if (nr >= 0 && nr < side && nc >= 0 && nc < side) {
+        indices.push(nr * side + nc);
+      }
+    }
+  }
+
+  return indices;
 }
 
 function renderAll() {
@@ -591,7 +869,6 @@ function renderAll() {
   renderGrid();
   renderCurrentWord();
   renderFoundWords();
-  renderHintFeed();
 }
 
 function renderRoundTitle() {
@@ -628,6 +905,12 @@ function renderGrid() {
   ui.grid.style.setProperty("--size", String(state.game.side));
   ui.grid.dataset.colorMode = state.config.colorMode;
 
+  const hintVisual = state.game.hintVisual;
+  const hintIndices = hintVisual?.indices || [];
+  const hintIndexSet = new Set(hintIndices);
+  const hintStage = hintVisual?.stage;
+  const firstHintIndex = hintIndices.length ? hintIndices[0] : -1;
+
   state.game.gridLetters.forEach((letter, index) => {
     const button = document.createElement("button");
     button.type = "button";
@@ -648,6 +931,22 @@ function renderGrid() {
       button.classList.add("found-spangram");
     } else if (foundType === "found") {
       button.classList.add("found-target");
+    }
+
+    if (hintIndexSet.has(index)) {
+      button.classList.add("hint-circle");
+
+      if (hintStage === "first-letter" && index === firstHintIndex) {
+        button.classList.add("hint-flash-first");
+      }
+
+      if (hintStage === "order") {
+        const order = hintIndices.indexOf(index);
+        if (order >= 0) {
+          button.classList.add("hint-flash-order");
+          button.style.setProperty("--hint-order", String(order));
+        }
+      }
     }
 
     ui.grid.appendChild(button);
@@ -724,23 +1023,6 @@ function renderFoundWords() {
       item.textContent = word;
     }
     ui.foundWords.appendChild(item);
-  });
-}
-
-function renderHintFeed() {
-  ui.hintFeed.innerHTML = "";
-
-  if (!state.game.hintHistory.length) {
-    const item = document.createElement("li");
-    item.textContent = "No hints used yet.";
-    ui.hintFeed.appendChild(item);
-    return;
-  }
-
-  state.game.hintHistory.forEach((hint) => {
-    const item = document.createElement("li");
-    item.textContent = hint;
-    ui.hintFeed.appendChild(item);
   });
 }
 
@@ -924,6 +1206,9 @@ function handleFoundTargetWord(word) {
   });
 
   state.game.foundWords.add(word);
+  if (state.game.hintVisual?.word === word) {
+    state.game.hintVisual = null;
+  }
   state.game.score += word.length * 10;
   earnHintPoint(word, true);
   const done = state.game.foundWords.size === state.game.targetWords.length;
@@ -992,15 +1277,14 @@ function useHint() {
   const effectiveStages = state.config.hintProgressionEnabled ? HINT_STAGES : [HINT_STAGES[0]];
   const stageIndex = Math.min(previousStage + 1, effectiveStages.length - 1);
   const stage = effectiveStages[stageIndex];
+  const indices = state.game.targetWordPaths.get(word) || [];
 
   state.game.revealedStagesByWord[word] = stageIndex;
+  state.game.hintVisual = { word, stage, indices };
   state.game.hintPoints -= cost;
   state.game.hintsUsed += 1;
 
   const hintText = buildHintText(word, stage);
-  state.game.hintHistory.unshift(hintText);
-  state.game.hintHistory = state.game.hintHistory.slice(0, 14);
-
   setStatus(`Hint used: ${hintText}`, "good");
   renderAll();
 }
@@ -1011,14 +1295,14 @@ function getHintCost(difficulty) {
 
 function buildHintText(word, stage) {
   if (stage === "letters") {
-    return `Letters in a target word: ${shuffle(word.split("")).join(" ")}`;
+    return `Hint for ${word}: letters highlighted on the grid.`;
   }
 
   if (stage === "first-letter") {
-    return `Target starts with ${word[0]} and has ${word.length} letters.`;
+    return `Hint for ${word}: first highlighted letter is flashing.`;
   }
 
-  return `Target letter order: ${word.split("").map((letter, i) => `${i + 1}:${letter}`).join(" ")}`;
+  return `Hint for ${word}: highlighted letters are flashing in order.`;
 }
 
 function setStatus(text, tone) {
