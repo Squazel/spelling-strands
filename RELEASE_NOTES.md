@@ -2,6 +2,16 @@
 
 ---
 
+## v0.4 — May 3, 2026
+
+### Updates
+
+- **Dynamic rainbow hue spacing**: Hues are now computed at puzzle-start based on the number of non-spangram target words, spread evenly from red (0°) to violet (280°). The last word always lands near purple regardless of word count; no more wrap-back to red.
+- **Rainbow connecting lines coloured per word**: In rainbow mode, the SVG path lines between cells now use the same hue as the word’s circles and Found Words chip, keeping colours fully consistent.
+- **Path lines track grid resize**: A `ResizeObserver` on the grid wrapper now redraws all SVG path lines whenever the grid changes size (e.g. browser fullscreen toggle, window resize), so lines stay anchored to their cells at all times.
+
+---
+
 ## v0.3 — May 3, 2026
 
 ### Updates

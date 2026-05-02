@@ -15,8 +15,11 @@ const HINT_COST = {
 
 const HINT_STAGES = ["letters", "first-letter", "order"];
 
-// Evenly-spaced hues for rainbow found-word coloring (one per word, cycles if needed)
-const RAINBOW_HUES = [0, 30, 60, 120, 175, 210, 260, 300, 340, 15];
+// Generate evenly-spaced hues from red (0°) to violet (280°) for n words
+function buildRainbowHues(count) {
+  if (count <= 1) return [0];
+  return Array.from({ length: count }, (_, i) => Math.round((i / (count - 1)) * 280));
+}
 
 const DEFAULT_CONFIG = {
   wordMode: "theme",
@@ -52,6 +55,7 @@ const state = {
     targetSet: new Set(),
     targetWordPaths: new Map(),
     spangram: null,
+    rainbowHues: [],
     foundWords: new Set(),
     foundWordOrder: [],
     foundWordPaths: new Map(),
@@ -469,6 +473,12 @@ function wireEvents() {
   window.addEventListener("pointermove", onPointerMove);
   window.addEventListener("pointerup", onPointerUpOrCancel);
   window.addEventListener("pointercancel", onPointerUpOrCancel);
+
+  // Re-draw path lines whenever the grid is resized (e.g. fullscreen toggle)
+  const gridWrap = ui.grid.closest(".grid-wrap");
+  if (gridWrap && typeof ResizeObserver !== "undefined") {
+    new ResizeObserver(() => renderPathLines()).observe(gridWrap);
+  }
 }
 
 function startNewGame() {
@@ -505,6 +515,7 @@ function startNewGame() {
       targetSet: new Set(),
       targetWordPaths: new Map(),
       spangram: null,
+      rainbowHues: [],
       foundWords: new Set(),
       foundWordOrder: [],
       foundWordPaths: new Map(),
@@ -547,6 +558,7 @@ function startNewGame() {
       foundWordPaths: new Map(),
       foundCellIndices: new Map(),
       foundCellColorIndex: new Map(),
+      rainbowHues: [],
       guessedWords: new Set(),
       score: 0,
       hintPoints: 0,
@@ -581,6 +593,7 @@ function startNewGame() {
     targetSet: new Set(targets),
     targetWordPaths,
     spangram,
+    rainbowHues: buildRainbowHues(targets.filter(w => w !== spangram).length),
     foundWords: new Set(),
     foundWordOrder: [],
     foundWordPaths: new Map(),
@@ -1052,7 +1065,8 @@ function renderGrid() {
       if (state.config.colorMode === "rainbow") {
         const colorIdx = state.game.foundCellColorIndex.get(index);
         if (colorIdx !== undefined) {
-          button.style.setProperty("--word-hue", String(RAINBOW_HUES[colorIdx % RAINBOW_HUES.length]));
+          const hues = state.game.rainbowHues || [];
+          button.style.setProperty("--word-hue", String(hues[colorIdx] ?? 0));
         }
       }
     }
@@ -1113,7 +1127,17 @@ function renderPathLines() {
 
   // Found word lines (drawn first, behind active path)
   for (const [word, indices] of state.game.foundWordPaths) {
-    drawPath(indices, word === state.game.spangram ? "#c99a10" : "#3a9e5e", "4");
+    let stroke;
+    if (word === state.game.spangram) {
+      stroke = "#c99a10";
+    } else if (state.config.colorMode === "rainbow") {
+      const orderIndex = state.game.foundWordOrder.indexOf(word);
+      const hue = (state.game.rainbowHues || [])[orderIndex] ?? 0;
+      stroke = `hsl(${hue} 100% 45%)`;
+    } else {
+      stroke = "#3a9e5e";
+    }
+    drawPath(indices, stroke, "4");
   }
 
   // Active path on top
@@ -1147,7 +1171,8 @@ function renderFoundWords() {
     } else {
       item.textContent = word;
       if (state.config.colorMode === "rainbow") {
-        const hue = RAINBOW_HUES[orderIndex % RAINBOW_HUES.length];
+        const hues = state.game.rainbowHues || [];
+        const hue = hues[orderIndex] ?? 0;
         item.style.setProperty("--word-hue", String(hue));
         item.classList.add("rainbow-word");
       }

@@ -97,7 +97,7 @@ This document defines the intended game rules for the Strands-style mode in this
 ## 5. Visual Modes
 
 - **Single-color mode**: All found (non-spangram) target words are shown in one uniform colour on the grid and in the found-words list.
-- **Rainbow mode**: Each found (non-spangram) target word is assigned a unique hue from a fixed palette, in discovery order. All grid cells belonging to that word and its entry in the Found Words list share that hue. The spangram retains its distinct gold colour in both modes.
+- **Rainbow mode**: Each found (non-spangram) target word is assigned a unique hue computed at puzzle-start, spread evenly from red (0°) to violet (280°) across the number of non-spangram words. All grid cells, connecting path lines, and the Found Words chip for that word share the same hue. The spangram retains its distinct gold colour in both modes.
 
 ## 6. Completion Rules
 
